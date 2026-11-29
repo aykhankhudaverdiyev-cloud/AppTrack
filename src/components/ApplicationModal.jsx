@@ -43,7 +43,7 @@ import {
 import {
   searchUniversities, fetchApplicationWorkspace,
   newApplicationRowId, saveApplicationChoices, saveApplicationDeadlines,
-  saveApplicationRequirements, saveApplicationInterviews, saveApplicationEssayLinks,
+  saveApplicationRequirements, deleteApplicationRequirements, updateApplicationRequirement, saveApplicationInterviews, saveApplicationEssayLinks,
 } from '../Services/ProfileServiceV2'
 import './profile/MyProfileSection.css'
 import './ApplicationModal.css'
@@ -235,6 +235,7 @@ export default function ApplicationModal({
   const [essayOptions, setEssayOptions] = useState([])
   const [listState, setListState] = useState({})
   const [confirm, setConfirm] = useState(null)
+  const [fadingRows, setFadingRows] = useState([])
 
   const studentTz = useMemo(() => getStudentTimeZone(profileTimeZone), [profileTimeZone])
   const loadKey = appId || 'new'
@@ -364,8 +365,13 @@ export default function ApplicationModal({
         const { legacyDeadline } = await saveApplicationDeadlines(ownerId, appId, rows)
         setForm((f) => ({ ...f, deadline: legacyDeadline || '' }))
       } else if (kind === 'requirements') {
-        const { progress: pct } = await saveApplicationRequirements(ownerId, appId, rows, options)
-        setForm((f) => ({ ...f, progressPercent: pct }))
+        if (options?.removedKeys?.length && !options?.generate) {
+          await deleteApplicationRequirements(ownerId, appId, options.removedKeys)
+        } else if (options?.patch) {
+          await updateApplicationRequirement(ownerId, appId, options.key, options.patch)
+        } else {
+          await saveApplicationRequirements(ownerId, appId, options?.newRows || rows, options)
+        }
       } else if (kind === 'interviews') {
         await saveApplicationInterviews(ownerId, appId, rows)
       } else if (kind === 'links') {
@@ -388,7 +394,8 @@ export default function ApplicationModal({
     const lists = { choices, deadlines, requirements, interviews, links: essayLinks }
     const next = [...lists[kind], row]
     setters[kind](next)
-    if (kind !== 'deadlines') persist(kind, next)
+    if (kind === 'requirements') persist(kind, next, { newRows: [row] })
+    else if (kind !== 'deadlines') persist(kind, next)
     else if (row.date && row.time) persist(kind, next)
   }
 
@@ -400,7 +407,7 @@ export default function ApplicationModal({
     }
     const next = nextRow(lists[kind], index, patch)
     setters[kind](next)
-    if (commit) persist(kind, next)
+    if (commit) persist(kind, next, kind === 'requirements' ? { key: next[index].reqKey, patch: { meta: next[index].meta } } : undefined)
   }
 
   const changeRequirementStatus = async function saveRequirementStatus(index, status) {
@@ -443,11 +450,22 @@ export default function ApplicationModal({
         const previous = lists[kind]
         const next = without(previous, index)
         const options = kind === 'requirements' ? { removedKeys: [previous[index].reqKey] } : undefined
+        const removed = previous[index]
+        const token = `${kind}:${removed.id}`
         const remove = async () => {
-          setters[kind](next)
-          const saved = await persist(kind, next, options)
+          setFadingRows((rows) => [...rows, token])
+          const saving = persist(kind, next, options)
+          await new Promise((resolve) => setTimeout(resolve, 150))
+          setters[kind]((rows) => rows.filter((row) => row.id !== removed.id))
+          const saved = await saving
+          setFadingRows((rows) => rows.filter((value) => value !== token))
           if (!saved) {
-            setters[kind](previous)
+            setters[kind]((rows) => {
+              if (rows.some((row) => row.id === removed.id)) return rows
+              const restored = [...rows]
+              restored.splice(Math.min(index, restored.length), 0, removed)
+              return restored
+            })
             setListStatus(kind, { retry: remove })
           }
         }
@@ -516,7 +534,7 @@ export default function ApplicationModal({
     const nextKeys = new Set(next.map((row) => row.reqKey))
     const removedKeys = requirements.filter((row) => row.meta?.generated && !nextKeys.has(row.reqKey)).map((row) => row.reqKey)
     setRequirements(next)
-    persist('requirements', next, { removedKeys })
+    persist('requirements', next, { removedKeys, generate: true })
   }
 
   const syncEssayStatuses = () => {
@@ -526,7 +544,7 @@ export default function ApplicationModal({
       return essay ? { ...r, status: essayStatusToRequirementStatus(essay.status) } : r
     })
     setRequirements(next)
-    persist('requirements', next)
+    next.forEach((row, index) => { if (row.status !== requirements[index].status) changeRequirementStatus(index, row.status) })
   }
 
   /* ------------------------------------------------------------------ */
@@ -677,7 +695,7 @@ export default function ApplicationModal({
       {choices.length === 0 && <p className="mps-empty">No programme choices yet. Rank them in the exact order the portal expects.</p>}
       <SortableList items={choices} onReorder={(next) => { setChoices(next); persist('choices', next) }}
         renderItem={(item, i) => (
-          <div className="am-row-grid am-row-grid--choice">
+          <div className={`am-row-grid am-row-grid--choice ${fadingRows.includes(`choices:${item.id}`) ? 'am-row--fading' : ''}`}>
             <input aria-label="Programme name" value={item.programName} placeholder="Programme name *"
               onChange={(e) => editRow('choices', i, { programName: e.target.value })}
               onBlur={() => persist('choices', choices)} />
@@ -712,7 +730,7 @@ export default function ApplicationModal({
       {deadlines.length === 0 && <p className="mps-empty">No deadlines yet — add the application, supplements, documents and aid dates.</p>}
       <div className="am-stack am-stack--tight">
         {deadlines.map((row, i) => (
-          <div key={row.id} className="am-row-card">
+          <div key={row.id} className={`am-row-card ${fadingRows.includes(`deadlines:${row.id}`) ? 'am-row--fading' : ''}`}>
             <div className="am-row-grid am-row-grid--deadline">
               <select aria-label="Deadline kind" value={row.kind}
                 onChange={(e) => editRow('deadlines', i, { kind: e.target.value }, true)}>
@@ -776,11 +794,11 @@ export default function ApplicationModal({
           {requirements.length === 0 && <p className="mps-empty">No checklist yet. Click “Generate checklist” to start.</p>}
           <div className="am-stack am-stack--tight">
             {requirements.map((r, i) => (
-              <div key={r.id} className="am-row-card">
+              <div key={r.id} className={`am-row-card ${fadingRows.includes(`requirements:${r.id}`) ? 'am-row--fading' : ''}`}>
                 <div className="am-row-grid am-row-grid--req">
                   <input aria-label="Requirement label" value={r.label}
                     onChange={(e) => editRow('requirements', i, { label: e.target.value })}
-                    onBlur={() => persist('requirements', requirements)} />
+                    onBlur={() => persist('requirements', requirements, { key: r.reqKey, patch: { label: r.label } })} />
                   <select aria-label="Requirement status" value={r.status} disabled={listState.requirements?.saving}
                     onChange={(e) => changeRequirementStatus(i, e.target.value)}>
                     {REQUIREMENT_STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
@@ -816,7 +834,7 @@ export default function ApplicationModal({
             {essayLinks.map((l, i) => {
               const essay = essayOptions.find((e) => e.id === l.essayId)
               return (
-                <div key={l.id} className="am-row-card">
+                <div key={l.id} className={`am-row-card ${fadingRows.includes(`links:${l.id}`) ? 'am-row--fading' : ''}`}>
                   <div className="am-row-grid am-row-grid--essay">
                     <select aria-label="Essay" value={l.essayId}
                       onChange={(e) => editRow('links', i, { essayId: e.target.value }, true)}>
@@ -855,7 +873,7 @@ export default function ApplicationModal({
       {interviews.length === 0 && <p className="mps-empty">No interviews scheduled.</p>}
       <div className="am-stack am-stack--tight">
         {interviews.map((row, i) => (
-          <div key={row.id} className="am-row-card">
+          <div key={row.id} className={`am-row-card ${fadingRows.includes(`interviews:${row.id}`) ? 'am-row--fading' : ''}`}>
             <div className="am-row-grid am-row-grid--deadline">
               <DatePicker mode="day" label="Interview date" value={row.date}
                 onChange={(v) => editRow('interviews', i, { date: v }, true)} />

@@ -10,7 +10,7 @@ it('shares a library request and updates its cache on upload and delete without 
   const rows = [{ id: 'old', title: 'Old' }]
   let reads = 0
   supabase.from.mockImplementation(() => ({
-    select: () => ({ eq: () => ({ order: async () => { reads++; return { data: rows } } }) }),
+    select: () => ({ eq: () => ({ order: async () => { reads++; return { data: rows } }, maybeSingle: async () => ({ data: null, error: null }) }) }),
     insert: () => ({ select: () => ({ single: async () => ({ data: { id: 'new', title: 'New' } }) }) }),
   }))
   supabase.storage.from.mockReturnValue({ upload: vi.fn(async () => ({ error: null })) })
@@ -27,4 +27,12 @@ it('shares a library request and updates its cache on upload and delete without 
   expect((await listDocuments('cache-test')).map((doc) => doc.id)).toEqual(['old'])
   expect(notify).toHaveBeenCalledTimes(1)
   unsubscribe()
+})
+
+it('does not remove storage or cache when document deletion silently fails', async () => {
+  supabase.rpc.mockResolvedValue({ data: ['path'] })
+  supabase.from.mockReturnValue({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: 'still-here' }, error: null }) }) }) })
+  removeStorageFile.mockClear()
+  await expect(deleteDocumentEverywhere('still-here')).rejects.toThrow('Could not delete. Please try again.')
+  expect(removeStorageFile).not.toHaveBeenCalled()
 })

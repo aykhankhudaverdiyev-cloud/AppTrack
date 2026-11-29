@@ -12,8 +12,11 @@ import {
 } from '../Services/projectsApi'
 import { rowFromDraft, sortProjects } from '../utils/projects'
 
-export function useProjects(userId) {
-  const [items, setItems] = useState([])
+export function useProjects(userId, active = true) {
+  const [items, setItemsState] = useState([])
+  const revision = useRef(0)
+  const loaded = useRef(false)
+  const setItems = useCallback((value) => { revision.current += 1; setItemsState(value) }, [])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -22,16 +25,17 @@ export function useProjects(userId) {
   useEffect(() => { itemsRef.current = items }, [items])
 
   useEffect(() => {
-    if (!userId) return undefined
+    if (!userId || !active) return undefined
     let cancelled = false
+    const startedAt = revision.current
     // Kick off in a microtask so the effect body itself never sets state.
     Promise.resolve().then(async () => {
       if (cancelled) return
-      setLoading(true)
+      if (!loaded.current) setLoading(true)
       setError('')
       try {
         const rows = await listProjects(userId)
-        if (!cancelled) setItems(rows)
+        if (!cancelled && revision.current === startedAt) { setItemsState(rows); loaded.current = true }
       } catch (cause) {
         if (!cancelled) setError(cause?.message || 'Could not load your projects.')
       } finally {
@@ -39,7 +43,7 @@ export function useProjects(userId) {
       }
     })
     return () => { cancelled = true }
-  }, [userId, attempt])
+  }, [userId, attempt, active])
 
   const retry = useCallback(() => setAttempt((value) => value + 1), [])
 
@@ -47,7 +51,7 @@ export function useProjects(userId) {
     const created = await createProject(userId, draft)
     setItems((prev) => sortProjects([...prev, created]))
     return created
-  }, [userId])
+  }, [userId, setItems])
 
   const update = useCallback(async (id, draft) => {
     const snapshot = itemsRef.current
@@ -63,7 +67,7 @@ export function useProjects(userId) {
       setItems(snapshot)
       throw cause
     }
-  }, [userId])
+  }, [userId, setItems])
 
   const remove = useCallback(async (id) => {
     const snapshot = itemsRef.current
@@ -76,13 +80,13 @@ export function useProjects(userId) {
       setItems(snapshot)
       throw cause
     }
-  }, [userId])
+  }, [userId, setItems])
 
   const restore = useCallback(async (row) => {
     const restored = await restoreProject(userId, row)
     setItems((prev) => sortProjects([...prev, restored]))
     return restored
-  }, [userId])
+  }, [userId, setItems])
 
   const duplicate = useCallback(async (id) => {
     const source = itemsRef.current.find((item) => item.id === id)
@@ -90,7 +94,7 @@ export function useProjects(userId) {
     const copy = await duplicateProject(userId, source)
     setItems((prev) => sortProjects([...prev, copy]))
     return copy
-  }, [userId])
+  }, [userId, setItems])
 
   return { items, loading, error, retry, create, update, remove, restore, duplicate }
 }

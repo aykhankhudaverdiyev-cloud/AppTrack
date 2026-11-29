@@ -407,6 +407,9 @@ export function usageSentence(usage, title = 'This file') {
  */
 export async function deleteDocumentEverywhere(documentId) {
   const paths = unwrap(await supabase.rpc('delete_document', { p_document_id: documentId })) || []
+  if (!paths.length) throw new Error('Could not delete. Please try again.')
+  const { data: remaining, error: verifyError } = await supabase.from('document_files').select('id').eq('id', documentId).maybeSingle()
+  if (verifyError || remaining) throw new Error('Could not delete. Please try again.')
   for (const userId of new Set([...documentCache.keys(), ...pendingLists.keys()])) updateCached(userId, (docs) => docs.filter((doc) => doc.id !== documentId))
   for (const path of paths) {
     void removeStorageFile(path).catch((error) => {

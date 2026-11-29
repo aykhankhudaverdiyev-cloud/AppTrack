@@ -19,8 +19,11 @@ const byRank = (items) => [...items].sort((a, b) => {
   return order !== 0 ? order : String(a.created_at || '').localeCompare(String(b.created_at || ''))
 })
 
-export function useActivities(userId) {
-  const [items, setItems] = useState([])
+export function useActivities(userId, active = true) {
+  const [items, setItemsState] = useState([])
+  const revision = useRef(0)
+  const loaded = useRef(false)
+  const setItems = useCallback((value) => { revision.current += 1; setItemsState(value) }, [])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -29,16 +32,17 @@ export function useActivities(userId) {
   useEffect(() => { itemsRef.current = items }, [items])
 
   useEffect(() => {
-    if (!userId) return undefined
+    if (!userId || !active) return undefined
     let cancelled = false
+    const startedAt = revision.current
     // Kick off in a microtask so the effect body itself never sets state.
     Promise.resolve().then(async () => {
       if (cancelled) return
-      setLoading(true)
+      if (!loaded.current) setLoading(true)
       setError('')
       try {
         const rows = await listActivities(userId)
-        if (!cancelled) setItems(rows)
+        if (!cancelled && revision.current === startedAt) { setItemsState(rows); loaded.current = true }
       } catch (cause) {
         if (!cancelled) setError(cause?.message || 'Could not load your activities.')
       } finally {
@@ -46,7 +50,7 @@ export function useActivities(userId) {
       }
     })
     return () => { cancelled = true }
-  }, [userId, attempt])
+  }, [userId, attempt, active])
 
   const retry = useCallback(() => setAttempt((value) => value + 1), [])
 
@@ -55,7 +59,7 @@ export function useActivities(userId) {
     const created = await createActivity(userId, draft, nextOrder)
     setItems((prev) => byRank([...prev, created]))
     return created
-  }, [userId])
+  }, [userId, setItems])
 
   const update = useCallback(async (id, draft) => {
     const snapshot = itemsRef.current
@@ -71,7 +75,7 @@ export function useActivities(userId) {
       setItems(snapshot)
       throw cause
     }
-  }, [userId])
+  }, [userId, setItems])
 
   const remove = useCallback(async (id) => {
     const snapshot = itemsRef.current
@@ -85,13 +89,13 @@ export function useActivities(userId) {
       setItems(snapshot)
       throw cause
     }
-  }, [userId])
+  }, [userId, setItems])
 
   const restore = useCallback(async (row) => {
     const restored = await restoreActivity(userId, row)
     setItems((prev) => byRank([...prev, restored]))
     return restored
-  }, [userId])
+  }, [userId, setItems])
 
   const duplicate = useCallback(async (id) => {
     const snapshot = itemsRef.current
@@ -108,7 +112,7 @@ export function useActivities(userId) {
       // order and let the next reorder fix the numbering.
     }
     return copy
-  }, [userId])
+  }, [userId, setItems])
 
   const reorder = useCallback(async (ordered) => {
     const snapshot = itemsRef.current
@@ -120,7 +124,7 @@ export function useActivities(userId) {
       setItems(snapshot)
       throw cause
     }
-  }, [])
+  }, [setItems])
 
   const moveToTop = useCallback(async (id) => {
     const snapshot = itemsRef.current

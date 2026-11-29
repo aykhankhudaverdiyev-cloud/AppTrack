@@ -18,8 +18,11 @@ const byRank = (items) => [...items].sort((a, b) => {
   return order !== 0 ? order : String(a.created_at || '').localeCompare(String(b.created_at || ''))
 })
 
-export function useHonors(userId) {
-  const [items, setItems] = useState([])
+export function useHonors(userId, active = true) {
+  const [items, setItemsState] = useState([])
+  const revision = useRef(0)
+  const loaded = useRef(false)
+  const setItems = useCallback((value) => { revision.current += 1; setItemsState(value) }, [])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -28,15 +31,16 @@ export function useHonors(userId) {
   useEffect(() => { itemsRef.current = items }, [items])
 
   useEffect(() => {
-    if (!userId) return undefined
+    if (!userId || !active) return undefined
     let cancelled = false
+    const startedAt = revision.current
     Promise.resolve().then(async () => {
       if (cancelled) return
-      setLoading(true)
+      if (!loaded.current) setLoading(true)
       setError('')
       try {
         const rows = await listHonors(userId)
-        if (!cancelled) setItems(rows)
+        if (!cancelled && revision.current === startedAt) { setItemsState(rows); loaded.current = true }
       } catch (cause) {
         if (!cancelled) setError(cause?.message || 'Could not load your honors.')
       } finally {
@@ -44,7 +48,7 @@ export function useHonors(userId) {
       }
     })
     return () => { cancelled = true }
-  }, [userId, attempt])
+  }, [userId, attempt, active])
 
   const retry = useCallback(() => setAttempt((value) => value + 1), [])
 
@@ -53,7 +57,7 @@ export function useHonors(userId) {
     const created = await createHonor(userId, draft, nextOrder)
     setItems((prev) => byRank([...prev, created]))
     return created
-  }, [userId])
+  }, [userId, setItems])
 
   const update = useCallback(async (id, draft) => {
     const snapshot = itemsRef.current
@@ -69,7 +73,7 @@ export function useHonors(userId) {
       setItems(snapshot)
       throw cause
     }
-  }, [userId])
+  }, [userId, setItems])
 
   const remove = useCallback(async (id) => {
     const snapshot = itemsRef.current
@@ -83,13 +87,13 @@ export function useHonors(userId) {
       setItems(snapshot)
       throw cause
     }
-  }, [userId])
+  }, [userId, setItems])
 
   const restore = useCallback(async (row) => {
     const restored = await restoreHonor(userId, row)
     setItems((prev) => byRank([...prev, restored]))
     return restored
-  }, [userId])
+  }, [userId, setItems])
 
   const duplicate = useCallback(async (id) => {
     const snapshot = itemsRef.current
@@ -107,7 +111,7 @@ export function useHonors(userId) {
       throw cause
     }
     return copy
-  }, [userId])
+  }, [userId, setItems])
 
   const reorder = useCallback(async (ordered) => {
     const snapshot = itemsRef.current
@@ -119,7 +123,7 @@ export function useHonors(userId) {
       setItems(snapshot)
       throw cause
     }
-  }, [])
+  }, [setItems])
 
   const moveToTop = useCallback(async (id) => {
     const snapshot = itemsRef.current
@@ -143,7 +147,7 @@ export function useHonors(userId) {
       setItems(snapshot)
       throw cause
     }
-  }, [userId])
+  }, [userId, setItems])
 
   return { items, loading, error, retry, create, update, remove, restore, duplicate, reorder, moveToTop, setTop5 }
 }

@@ -120,10 +120,10 @@ function HonorCard({ honor, selected, isNew, onOpen, onEdit, onDuplicate, onMove
 
 /* ── section ────────────────────────────────────────────────────────────── */
 
-export default function HonorsSection({ userId }) {
+export default function HonorsSection({ userId, active = true }) {
   const attachments = usePendingAttachments(userId, 'honor')
   const { attach, requestDiscard } = attachments
-  const actions = useHonors(userId)
+  const actions = useHonors(userId, active)
   const { items, loading, error } = actions
   const { toast, showToast, hideToast } = useUndoToast()
   const [searchParams, setSearchParams] = useSearchParams()

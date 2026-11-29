@@ -375,40 +375,46 @@ export async function saveApplicationDeadlines(userId, applicationId, deadlines 
   return { legacyDeadline }
 }
 
+// Bulk generation inserts missing keys only. Conflict rows are never updated, so
+// an old editor cannot overwrite a newer status (or rename) from another tab.
 export async function saveApplicationRequirements(userId, applicationId, requirements = [], { removedKeys = [] } = {}) {
-  const seen = new Set()
-  const clean = requirements.map((r, index) => {
-    let key = String(r.reqKey || "").trim()
-    if (!key) key = `custom_${newApplicationRowId().slice(0, 8)}`
-    if (seen.has(key)) throw new Error(`Duplicate checklist key: ${key}`)
-    seen.add(key)
-    return { ...r, reqKey: key, sortOrder: index, label: String(r.label || "Requirement").trim() }
+  const keys = new Set()
+  const rows = requirements.map((row, index) => {
+    const key = String(row.reqKey || "").trim()
+    if (!key || keys.has(key)) throw new Error(`Invalid or duplicate checklist key: ${key}`)
+    keys.add(key)
+    return { user_id: userId, application_id: applicationId, req_key: key,
+      label: String(row.label || "Requirement").trim(), meta: row.meta || {}, sort_order: index }
   })
-  // Requirement identity is (application_id, req_key), not a client-generated
-  // row id. Status may already have created the row from another view.
-  // Delete only rows explicitly removed by this editor. Other views may have
-  // created a requirement after this list was loaded.
-  const removed = [...new Set(removedKeys)].filter((key) => key && !seen.has(key))
-  if (removed.length) {
-    const { data, error } = await supabase.from("application_requirements").delete()
-      .eq("user_id", userId).eq("application_id", applicationId).in("req_key", removed).select("id")
-    if (error) throw error
-    if (!data || data.length !== removed.length) throw new Error("Could not delete. Please try again.")
-  }
-  if (clean.length) {
-    const payload = clean.map((row, index) => ({
-      user_id: userId, application_id: applicationId, req_key: row.reqKey,
-      label: row.label, status: row.status || "not_started", meta: row.meta || {}, sort_order: index,
-    }))
+  if (removedKeys.length) await deleteApplicationRequirements(userId, applicationId, removedKeys.filter((key) => !keys.has(key)))
+  if (rows.length) {
     const { error } = await supabase.from("application_requirements")
-      .upsert(payload, { onConflict: "application_id,req_key" })
+      .upsert(rows, { onConflict: "application_id,req_key", ignoreDuplicates: true })
     if (error) throw error
   }
+  return { progress: computeRequirementProgress(requirements) }
+}
 
-  // Cache the checklist result on the application — feeds the Overview card.
-  const progress = computeRequirementProgress(clean)
-  await patchLegacyApplication(userId, applicationId, { progress_percent: progress })
-  return { progress }
+export async function deleteApplicationRequirements(userId, applicationId, keys) {
+  const removed = [...new Set(keys)].filter(Boolean)
+  if (!removed.length) return
+  const { data, error } = await supabase.from("application_requirements").delete()
+    .eq("user_id", userId).eq("application_id", applicationId).in("req_key", removed).select("id")
+  if (error) throw error
+  if (!data || data.length !== removed.length) throw new Error("Could not delete. Please try again.")
+}
+
+// Patch only the intended fields of one row; status is deliberately excluded.
+export async function updateApplicationRequirement(userId, applicationId, key, patch) {
+  const fields = {}
+  for (const field of ["label", "meta", "sort_order"]) {
+    if (Object.hasOwn(patch, field)) fields[field] = patch[field]
+  }
+  if (!Object.keys(fields).length) return
+  const { data, error } = await supabase.from("application_requirements").update(fields)
+    .eq("user_id", userId).eq("application_id", applicationId).eq("req_key", key).select("id")
+  if (error) throw error
+  if (!data?.length) throw new Error("Could not save. Please try again.")
 }
 
 export async function saveApplicationInterviews(userId, applicationId, interviews = []) {

@@ -12,8 +12,11 @@ import {
   createEntry, deleteEntry, duplicateEntry, listEducation, updateEntry,
 } from '../Services/educationApi'
 
-export function useEducation(userId) {
-  const [items, setItems] = useState([])
+export function useEducation(userId, active = true) {
+  const [items, setItemsState] = useState([])
+  const revision = useRef(0)
+  const loaded = useRef(false)
+  const setItems = useCallback((value) => { revision.current += 1; setItemsState(value) }, [])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -22,15 +25,16 @@ export function useEducation(userId) {
   useEffect(() => { itemsRef.current = items }, [items])
 
   useEffect(() => {
-    if (!userId) return undefined
+    if (!userId || !active) return undefined
     let cancelled = false
+    const startedAt = revision.current
     Promise.resolve().then(async () => {
       if (cancelled) return
-      setLoading(true)
+      if (!loaded.current) setLoading(true)
       setError('')
       try {
         const rows = await listEducation(userId)
-        if (!cancelled) setItems(rows)
+        if (!cancelled && revision.current === startedAt) { setItemsState(rows); loaded.current = true }
       } catch (cause) {
         if (!cancelled) setError(cause?.message || 'Could not load your education.')
       } finally {
@@ -38,7 +42,7 @@ export function useEducation(userId) {
       }
     })
     return () => { cancelled = true }
-  }, [userId, attempt])
+  }, [userId, attempt, active])
 
   const retry = useCallback(() => setAttempt((value) => value + 1), [])
 
@@ -53,7 +57,7 @@ export function useEducation(userId) {
     const row = { ...created, grades: [] }
     setItems((prev) => [...prev, row])
     return row
-  }, [userId, nextOrder])
+  }, [userId, nextOrder, setItems])
 
   const update = useCallback(async (id, fields) => {
     const snapshot = itemsRef.current
@@ -68,12 +72,12 @@ export function useEducation(userId) {
       setItems(snapshot)
       throw cause
     }
-  }, [userId])
+  }, [userId, setItems])
 
   /** Keep a patched row (grades saved through syncGradeRows) in the list. */
   const patch = useCallback((id, fields) => {
     setItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...fields } : item)))
-  }, [])
+  }, [setItems])
 
   const remove = useCallback(async (id) => {
     const snapshot = itemsRef.current
@@ -84,14 +88,14 @@ export function useEducation(userId) {
       setItems(snapshot)
       throw cause
     }
-  }, [userId])
+  }, [userId, setItems])
 
   const duplicate = useCallback(async (entry) => {
     const copy = await duplicateEntry(userId, entry, nextOrder())
     const row = { ...copy, grades: entry.grades || [] }
     setItems((prev) => [...prev, row])
     return row
-  }, [userId, nextOrder])
+  }, [userId, nextOrder, setItems])
 
   return { items, loading, error, retry, reload, create, update, patch, remove, duplicate }
 }

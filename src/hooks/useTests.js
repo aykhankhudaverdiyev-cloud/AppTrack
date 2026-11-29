@@ -12,8 +12,11 @@ import {
   createTest, deleteTest, duplicateTest, listTests, restoreTest, saveSections as saveSectionsApi, setBestTest, updateTest,
 } from '../Services/testsApi'
 
-export function useTests(userId) {
-  const [items, setItems] = useState([])
+export function useTests(userId, active = true) {
+  const [items, setItemsState] = useState([])
+  const revision = useRef(0)
+  const loaded = useRef(false)
+  const setItems = useCallback((value) => { revision.current += 1; setItemsState(value) }, [])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -22,15 +25,16 @@ export function useTests(userId) {
   useEffect(() => { itemsRef.current = items }, [items])
 
   useEffect(() => {
-    if (!userId) return undefined
+    if (!userId || !active) return undefined
     let cancelled = false
+    const startedAt = revision.current
     Promise.resolve().then(async () => {
       if (cancelled) return
-      setLoading(true)
+      if (!loaded.current) setLoading(true)
       setError('')
       try {
         const rows = await listTests(userId)
-        if (!cancelled) setItems(rows)
+        if (!cancelled && revision.current === startedAt) { setItemsState(rows); loaded.current = true }
       } catch (cause) {
         if (!cancelled) setError(cause?.message || 'Could not load your test scores.')
       } finally {
@@ -38,7 +42,7 @@ export function useTests(userId) {
       }
     })
     return () => { cancelled = true }
-  }, [userId, attempt])
+  }, [userId, attempt, active])
 
   const retry = useCallback(() => setAttempt((value) => value + 1), [])
 
@@ -46,7 +50,7 @@ export function useTests(userId) {
     const created = await createTest(userId, draft)
     setItems((prev) => [...prev, created])
     return created
-  }, [userId])
+  }, [userId, setItems])
 
   const update = useCallback(async (id, draft) => {
     const snapshot = itemsRef.current
@@ -62,7 +66,7 @@ export function useTests(userId) {
       setItems(snapshot)
       throw cause
     }
-  }, [userId])
+  }, [userId, setItems])
 
   const remove = useCallback(async (id) => {
     const snapshot = itemsRef.current
@@ -75,14 +79,14 @@ export function useTests(userId) {
       setItems(snapshot)
       throw cause
     }
-  }, [userId])
+  }, [userId, setItems])
 
   const saveSections = useCallback(async (id, sections) => {
     await saveSectionsApi(id, sections)
     setItems((prev) => prev.map((item) => item.id === id ? {
       ...item, sections: sections.filter((s) => s.section.trim()).map((s, sort_order) => ({ ...s, sort_order })),
     } : item))
-  }, [])
+  }, [setItems])
 
   const restore = useCallback(async (row) => {
     const restored = await restoreTest(userId, row)
@@ -93,7 +97,7 @@ export function useTests(userId) {
       setItems(await listTests(userId))
     }
     return restored
-  }, [userId, saveSections])
+  }, [userId, saveSections, setItems])
 
   const duplicate = useCallback(async (id) => {
     const source = itemsRef.current.find((item) => item.id === id)
@@ -102,12 +106,12 @@ export function useTests(userId) {
     setItems((prev) => [...prev, copy])
     if (source.sections?.length) await saveSections(copy.id, source.sections.map((s) => ({ ...s, id: crypto.randomUUID() })))
     return copy
-  }, [userId, saveSections])
+  }, [userId, saveSections, setItems])
 
   const setBest = useCallback(async (id, on) => {
     await setBestTest(id, on)
     setItems(await listTests(userId))
-  }, [userId])
+  }, [userId, setItems])
 
   return { items, loading, error, retry, create, update, remove, restore, duplicate, setBest, saveSections }
 }

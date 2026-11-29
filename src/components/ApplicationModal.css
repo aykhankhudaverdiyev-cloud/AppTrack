@@ -321,3 +321,5 @@
 .am-tab-panel:not([hidden]) { animation: am-fade 150ms ease; }
 .am-skeleton { display: grid; gap: 14px; padding: 8px; }
 .am-skeleton span { display: block; height: 64px; border-radius: 12px; background: linear-gradient(90deg, #edf0f5, #f9fafb, #edf0f5); }
+.am-row-card, .am-row-grid--choice { transition: opacity 150ms ease, transform 150ms ease; }
+.am-row--fading { opacity: 0; transform: translateY(-4px); pointer-events: none; }

@@ -140,6 +140,10 @@ export default function StudentDashboard() {
     if (raw && LEGACY_TAB_ALIASES[raw]) return 'activities'
     return raw && VALID_TABS.has(raw) ? raw : 'overview'
   })
+  const [visitedSections, setVisitedSections] = useState(() => new Set([activeTab]))
+  useEffect(() => {
+    Promise.resolve().then(() => setVisitedSections((previous) => previous.has(activeTab) ? previous : new Set([...previous, activeTab])))
+  }, [activeTab])
   const [publicStudents, setPublicStudents] = useState([])
   const [selectedPublicStudent, setSelectedPublicStudent] = useState(null)
   const [publicStudentActiveTab, setPublicStudentActiveTab] = useState('profile')
@@ -949,30 +953,41 @@ export default function StudentDashboard() {
           </div>
         )}
 
-        {activeTab === 'test_scores' && (
-          <TestScoresSection key={user?.id} userId={user?.id} onOpenApplications={() => setActiveTab('applications')} />
+        {(activeTab === 'test_scores' || visitedSections.has('test_scores')) && (
+          <div hidden={activeTab !== 'test_scores'}>
+          <TestScoresSection key={user?.id} userId={user?.id} active={activeTab === 'test_scores'} onOpenApplications={() => setActiveTab('applications')} />
+          </div>
         )}
-        {activeTab === 'honors' && (
-          <HonorsSection key={user?.id} userId={user?.id} />
+        {(activeTab === 'honors' || visitedSections.has('honors')) && (
+          <div hidden={activeTab !== 'honors'}>
+          <HonorsSection key={user?.id} userId={user?.id} active={activeTab === 'honors'} />
+          </div>
         )}
-        {activeTab === 'education' && (
-          <EducationSection key={user?.id} userId={user?.id} />
+        {(activeTab === 'education' || visitedSections.has('education')) && (
+          <div hidden={activeTab !== 'education'}>
+          <EducationSection key={user?.id} userId={user?.id} active={activeTab === 'education'} />
+          </div>
         )}
 
         {/* ACTIVITIES: unified list (multi-category, drag-ranked) */}
-        {activeTab === 'activities' && (
-          <ActivitiesSection key={user?.id} userId={user?.id} />
+        {(activeTab === 'activities' || visitedSections.has('activities')) && (
+          <div hidden={activeTab !== 'activities'}>
+          <ActivitiesSection key={user?.id} userId={user?.id} active={activeTab === 'activities'} />
+          </div>
         )}
 
         {/* PROJECTS: its own page (cards + detail panel) */}
-        {activeTab === 'projects' && (
+        {(activeTab === 'projects' || visitedSections.has('projects')) && (
+          <div hidden={activeTab !== 'projects'}>
           <ProjectsSection
+            active={activeTab === 'projects'}
             key={user?.id}
             userId={user?.id}
             activities={academic.activities || []}
             level={profileRow?.applying_level}
             library={{ ...academic, applications: me.applications || [] }}
           />
+          </div>
         )}
 
         {/* 9. ADMISSIONS: APPLICATIONS */}
@@ -1057,7 +1072,8 @@ export default function StudentDashboard() {
         )}
 
         {/* 10. ADMISSIONS: DOCUMENTS VAULT */}
-        {activeTab === 'documents' && (
+        {(activeTab === 'documents' || visitedSections.has('documents')) && (
+          <div hidden={activeTab !== 'documents'}>
           <DocumentsPage key={user?.id} userId={user?.id} onOpenItem={({ section, item_id }) => {
             const tab = { education: 'education', test: 'test_scores', honor: 'honors', project: 'projects', activity: 'activities', application: 'applications' }[section]
             if (!tab) return
@@ -1065,6 +1081,7 @@ export default function StudentDashboard() {
             setSearchParams({ tab, ...(section === 'application' ? {} : { id: item_id }) })
             if (section === 'application') setExpandedApplications((previous) => previous.includes(item_id) ? previous : [...previous, item_id])
           }} />
+          </div>
         )}
 
         {/* 11. ADMISSIONS: RECOMMENDATIONS */}

@@ -105,8 +105,8 @@ export function EducationCard({ entry, selected, onOpen, onDuplicate, onDelete }
 
 /* ── section ────────────────────────────────────────────────────────────── */
 
-export default function EducationSection({ userId }) {
-  const actions = useEducation(userId)
+export default function EducationSection({ userId, active = true }) {
+  const actions = useEducation(userId, active)
   const { items, loading, error } = actions
   const { toast, showToast, hideToast } = useUndoToast()
   const [searchParams, setSearchParams] = useSearchParams()
