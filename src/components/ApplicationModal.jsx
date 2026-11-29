@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import DatePicker from './section/DatePicker'
 import ProofBlock from './section/ProofBlock'
+import RequirementStatus from './section/RequirementStatus'
 import {
   saveApplication, mapApplicationRow, APPLICATION_COLUMNS, notifyDataChanged,
 } from '../store/studentsStore'
@@ -36,8 +37,8 @@ import {
 import { defaultApplicationForm, applicationFormToPayload } from '../utils/applicationPayload'
 import {
   DEGREE_LEVELS, TERM_SEASONS, PLATFORMS, ROUNDS, FIT_OPTIONS, DEADLINE_KINDS,
-  INTERVIEW_TYPES, REQUIREMENT_STATUSES, AID_POLICIES, AID_PERIODS, CURRENCIES,
-  COUNTRIES, labelOf, statusLabel, getProgramChoiceLimit, generateRequirements,
+  INTERVIEW_TYPES, AID_POLICIES, AID_PERIODS, CURRENCIES,
+  COUNTRIES, labelOf, getProgramChoiceLimit, generateRequirements,
   computeRequirementProgress, essayStatusToRequirementStatus,
 } from '../utils/applicationRequirements'
 import {
@@ -49,11 +50,24 @@ import './profile/MyProfileSection.css'
 import './ApplicationModal.css'
 
 const TABS = [
-  { key: 'basics', label: 'Overview' },
   { key: 'checklist', label: 'Checklist' },
   { key: 'deadlines', label: 'Dates' },
+  { key: 'basics', label: 'Details' },
   { key: 'decision', label: 'Decision & aid' },
 ]
+
+const CHECKLIST_GROUPS = ['Essays', 'Tests & English', 'School documents', 'Recommendations', 'Financial aid', 'Other']
+function requirementGroup(row) {
+  if (!row.meta?.generated) return row.meta?.group || 'Other'
+  const key = row.reqKey || ''
+  if (/scholarship|css_profile|idoc|financial_aid|aid_docs/.test(key)) return 'Financial aid'
+  if (/essay|supplement|statement|piq/.test(key)) return 'Essays'
+  if (/test|sat|act|ielts|toefl|english/.test(key)) return 'Tests & English'
+  if (/transcript|school_report|translation|passport|predicted|mid_year/.test(key)) return 'School documents'
+  if (/^rec_|recommendation|reference/.test(key)) return 'Recommendations'
+  return 'Other'
+}
+const ITEM_SUGGESTIONS = ['Supplement essay', 'Scholarship essay', 'CSS Profile', 'IDOC', 'Official SAT score sent', 'English test sent', 'Mid-year report', 'Portfolio', 'Certified translation', 'Other']
 
 const STATUS_OPTIONS = ['Not Started', 'In Progress', 'Submitted', 'Accepted', 'Rejected', 'Deferred', 'Waitlisted']
 const DECISION_OPTIONS = ['Pending', 'Accepted', 'Rejected', 'Deferred', 'Waitlisted']
@@ -208,7 +222,7 @@ function ListFooter({ state, onSave }) {
 
 export default function ApplicationModal({
   open, userId, studentId, application, onClose, onSave, profileTimeZone,
-  applyingLevel = '', financialAid = false, initialTab = 'basics',
+  applyingLevel = '', financialAid = false, initialTab = 'checklist',
 }) {
   const ownerId = userId || studentId || ''
   const [appId, setAppId] = useState(application?.id || null)
@@ -236,6 +250,10 @@ export default function ApplicationModal({
   const [listState, setListState] = useState({})
   const [confirm, setConfirm] = useState(null)
   const [fadingRows, setFadingRows] = useState([])
+  const [checkFilter, setCheckFilter] = useState('all')
+  const [hideOptional, setHideOptional] = useState(false)
+  const [addingRequirement, setAddingRequirement] = useState(false)
+  const [newRequirementLabel, setNewRequirementLabel] = useState('')
 
   const studentTz = useMemo(() => getStudentTimeZone(profileTimeZone), [profileTimeZone])
   const loadKey = appId || 'new'
@@ -788,52 +806,48 @@ export default function ApplicationModal({
                 message: 'Generated items are refreshed from the current level, platform and country. Your statuses and custom items are kept.',
                 onConfirm: generate,
               })}>♻️ {requirements.length ? 'Regenerate' : 'Generate'} checklist</button>
-            <button type="button" className="mps-btn mps-btn--ghost" onClick={syncEssayStatuses}
-              disabled={!requirements.some((r) => r.meta?.essayId)}>🔄 Sync essay statuses</button>
-            <button type="button" className="mps-add-btn" onClick={() => addRow('requirements', {
-              id: newApplicationRowId(), reqKey: `custom_${newApplicationRowId().slice(0, 8)}`,
-              label: 'New requirement', status: 'not_started',
-              meta: { generated: false }, sortOrder: requirements.length,
-            })}>＋ Add item</button>
+            <button type="button" hidden onClick={syncEssayStatuses}>Sync essay statuses</button>
+            <button type="button" className="mps-add-btn" onClick={() => setAddingRequirement(true)}>＋ Add item</button>
             <ListFooter state={listState.requirements} onSave={() => persist('requirements', requirements)} />
           </div>
+          {addingRequirement && <div className="am-add-requirement">
+            <input aria-label="New checklist item" value={newRequirementLabel} onChange={(event) => setNewRequirementLabel(event.target.value)} placeholder="Item name" />
+            <div className="am-suggestions">{ITEM_SUGGESTIONS.map((suggestion) => <button type="button" key={suggestion} onClick={() => setNewRequirementLabel(suggestion === 'Other' ? '' : suggestion)}>{suggestion}</button>)}</div>
+            <button type="button" disabled={!newRequirementLabel.trim()} onClick={() => {
+              addRow('requirements', { id: newApplicationRowId(), reqKey: `custom_${newApplicationRowId().slice(0, 8)}`, label: newRequirementLabel.trim(), status: 'not_started', meta: { generated: false, group: 'Other' }, sortOrder: requirements.length })
+              setNewRequirementLabel(''); setAddingRequirement(false)
+            }}>Add item</button>
+            <button type="button" onClick={() => setAddingRequirement(false)}>Cancel</button>
+          </div>}
+          <div className="am-check-filters" role="group" aria-label="Checklist filters">{[['all', 'All'], ['todo', 'To do'], ['done', 'Done']].map(([key, text]) => <button type="button" key={key} aria-pressed={checkFilter === key} onClick={() => setCheckFilter(key)}>{text}</button>)}<button type="button" aria-pressed={hideOptional} onClick={() => setHideOptional((v) => !v)}>Hide optional</button></div>
           {requirements.length === 0 && <p className="mps-empty">No checklist yet. Click “Generate checklist” to start.</p>}
           <div className="am-stack am-stack--tight">
-            {requirements.map((r, i) => (
-              <div key={r.id} className={`am-row-card ${fadingRows.includes(`requirements:${r.id}`) ? 'am-row--fading' : ''}`}>
+            {CHECKLIST_GROUPS.map((group) => <section key={group} hidden={!requirements.some((row) => requirementGroup(row) === group && !(hideOptional && row.meta?.optional) && (checkFilter === 'all' || (checkFilter === 'done') === ['done', 'submitted', 'waived'].includes(row.status)))}>
+              <h4>{group}</h4>
+              {requirements.map((r, i) => (
+              requirementGroup(r) === group && <div hidden={requirementGroup(r) !== group || (hideOptional && r.meta?.optional) || (checkFilter !== 'all' && (checkFilter === 'done') !== ['done', 'submitted', 'waived'].includes(r.status))} key={r.id} className={`am-row-card ${fadingRows.includes(`requirements:${r.id}`) ? 'am-row--fading' : ''}`}>
                 <div className="am-row-grid am-row-grid--req">
                   <input aria-label="Requirement label" value={r.label}
                     onChange={(e) => editRow('requirements', i, { label: e.target.value })}
                     onBlur={() => persist('requirements', requirements, { key: r.reqKey, patch: { label: r.label } })} />
-                  <select aria-label="Requirement status" value={r.status} disabled={listState.requirements?.saving}
-                    onChange={(e) => changeRequirementStatus(i, e.target.value)}>
-                    {REQUIREMENT_STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-                  </select>
+                  <RequirementStatus label={`${r.label} status`} value={r.status} disabled={listState.requirements?.saving}
+                    onChange={(value) => changeRequirementStatus(i, value)} />
                   <button type="button" className="mps-icon-btn mps-icon-btn--danger" aria-label="Delete requirement"
                     onClick={() => removeRow('requirements', i, r.label)}>🗑</button>
                 </div>
                 <ProofBlock section="application" itemId={appId} userId={ownerId} label={r.reqKey} title="Files" allowVisibility />
                 <div className="am-req-meta">
-                  <span className={`am-status am-status--${r.status}`}>{statusLabel(r.status)}</span>
-                  {r.meta?.note && <span>📎 {r.meta.note}</span>}
-                  {r.meta?.essayType && (
-                    <label className="am-inline-select">
-                      ✍️ Essay:
-                      <select value={r.meta?.essayId || ''} onChange={(e) =>
-                        editRow('requirements', i, { meta: { ...r.meta, essayId: e.target.value || null } }, true)}>
-                        <option value="">Not linked</option>
-                        {linkedEssayOptions.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-                      </select>
-                    </label>
-                  )}
+                  {r.meta?.note && <span>{r.meta.note}</span>}{r.meta?.optional && <span className="am-tag">Optional</span>}
+                  {r.meta?.essayType && <label hidden>Essay<select value={r.meta?.essayId || ''} onChange={(event) => editRow('requirements', i, { meta: { ...r.meta, essayId: event.target.value || null } }, true)}><option value="">Not linked</option>{linkedEssayOptions.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}</select></label>}
                   {!r.meta?.generated && <span className="am-tag">Custom</span>}
                 </div>
               </div>
-            ))}
+              ))}
+            </section>)}
           </div>
         </Card>
 
-        <Card title="Linked essays"
+        <div hidden><Card title="Linked essays"
           actions={<span className="am-count">{essayLinks.length}</span>}>
           {essayLinks.length === 0 && <p className="mps-empty">No essays linked. Link an essay to mark its checklist item complete.</p>}
           <div className="am-stack am-stack--tight">
@@ -868,7 +882,7 @@ export default function ApplicationModal({
             <ListFooter state={listState.links} onSave={() => persist('links', essayLinks)} />
           </div>
           {essayOptions.length === 0 && <p className="am-hint">Create essays in the Essays tab first; they will appear here automatically.</p>}
-        </Card>
+        </Card></div>
       </div>
     )
   }

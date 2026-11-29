@@ -2,7 +2,7 @@ import { useState } from 'react'
 import Avatar from './Avatar'
 import './Avatar.css'
 import './PublicStudentDrawer.css'
-import DocumentGroup from './DocumentGroup'
+import ApplicationChecklist from './ApplicationChecklist'
 import LicenseMediaItem from './LicenseMediaItem'
 
 function VisibilityChip({ value }) {
@@ -26,12 +26,7 @@ function statusVariant(status) {
   return 'purple'
 }
 
-const DOC_CATEGORIES = [
-  { key: 'application', label: 'Applications' }, { key: 'transcript', label: 'Transcript' },
-  { key: 'recommendation', label: 'Recommendation' }, { key: 'resume', label: 'Resume / CV' },
-  { key: 'statement', label: 'Statement of Purpose' }, { key: 'test_score', label: 'Test Score' },
-  { key: 'other', label: 'Other' },
-]
+
 
 export default function PublicStudentDrawer({
   student,
@@ -239,15 +234,7 @@ export default function PublicStudentDrawer({
                           </div>
 
                           <div className="docs-grid">
-                            {[...DOC_CATEGORIES, ...Object.keys(application.documents || {}).filter((key) => !DOC_CATEGORIES.some((category) => category.key === key)).map((key) => ({ key, label: key.replaceAll('_', ' ') }))].map((category) => (
-                              <DocumentGroup
-                                key={category.key}
-                                studentId={student.id}
-                                application={application}
-                                category={category}
-                                readOnly={true}
-                              />
-                            ))}
+                            <ApplicationChecklist userId={student.id} application={application} publicMode readOnly />
                           </div>
                         </div>
                       )}

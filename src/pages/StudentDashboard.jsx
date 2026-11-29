@@ -27,7 +27,7 @@ import Avatar from '../components/Avatar'
 import VisibilityToggle from '../components/VisibilityToggle'
 import VisibilityChip from '../components/VisibilityChip'
 import StatusBadge from '../components/StatusBadge'
-import DocumentGroup from '../components/DocumentGroup'
+import ApplicationChecklist from '../components/ApplicationChecklist'
 import ApplicationModal from '../components/ApplicationModal'
 import LicenseModal from '../components/LicenseModal'
 import PublicStudentDrawer from '../components/PublicStudentDrawer'
@@ -47,16 +47,6 @@ import { computeProfileCompletion } from '../utils/profileCompletion'
 import { describeStoredDeadline, getStudentTimeZone } from '../utils/timezone'
 import { DEADLINE_KINDS, DEGREE_LEVELS, PLATFORMS, ROUNDS, FIT_OPTIONS, labelOf } from '../utils/applicationRequirements'
 import './StudentDashboard.css'
-
-const DOC_CATEGORIES = [
-  { key: 'application', label: 'Application' },
-  { key: 'transcript', label: 'Transcript' },
-  { key: 'recommendation', label: 'Recommendation' },
-  { key: 'resume', label: 'Resume / CV' },
-  { key: 'statement', label: 'Statement of Purpose' },
-  { key: 'test_score', label: 'Test Score' },
-  { key: 'other', label: 'Other' },
-]
 
 // Tab structure organized into 4 requested groups
 const TAB_GROUPS = [
@@ -166,6 +156,7 @@ export default function StudentDashboard() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
 
   const [appModal, setAppModal] = useState({ open: false, application: null, tab: 'basics', nonce: 0 })
+  const [checklistRefresh, setChecklistRefresh] = useState(0)
   const [deadlines, setDeadlines] = useState([])
   const [now, setNow] = useState(() => new Date())
   const [confirmDeleteApp, setConfirmDeleteApp] = useState(null)
@@ -497,7 +488,7 @@ export default function StudentDashboard() {
     return saved
   }, [user?.id])
 
-  const openApplicationModal = useCallback((application = null, tab = 'basics') => {
+  const openApplicationModal = useCallback((application = null, tab = 'checklist') => {
     setAppModal({ open: true, application, tab, nonce: Date.now() })
   }, [])
 
@@ -1017,7 +1008,7 @@ export default function StudentDashboard() {
                 const expanded = expandedApplications.includes(application.id)
                 return (
                   <div key={application.id} className={`application-card ${expanded ? 'application-card--open' : ''}`}>
-                    <button type="button" className="application-card__top" onClick={() => toggleApplicationExpanded(application.id)}>
+                    <button type="button" className="application-card__top" onClick={() => openApplicationModal(application)}>
                       <div className="application-card__id">
                         <div className="application-card__logo">{application.university?.[0] || 'U'}</div>
                         <div className="application-card__id-text"><h4>{application.university}</h4><p>{application.program || application.major}</p></div>
@@ -1031,12 +1022,13 @@ export default function StudentDashboard() {
                         <span className="chevron">{expanded ? '▲' : '▼'}</span>
                       </div>
                     </button>
+                    <button type="button" className="mini-btn" onClick={() => toggleApplicationExpanded(application.id)}>{expanded ? 'Hide checklist' : 'Show checklist'}</button>
                     {expanded && (
                       <div className="application-card__expand">
                         <div className="application-toolbar">
                           <VisibilityToggle value={application.visibility} onChange={v => handleApplicationVisibility(application.id, v)} />
                           <div className="application-toolbar__actions">
-                            <button type="button" className="mini-btn" onClick={() => openApplicationModal(application)}>✎ Edit details</button>
+                            <button type="button" className="mini-btn" onClick={() => openApplicationModal(application)}>Open</button>
                             <button type="button" className="mini-btn" onClick={() => openApplicationModal(application, 'deadlines')}>⏰ Deadlines</button>
                             <button type="button" className="mini-btn" onClick={() => openApplicationModal(application, 'checklist')}>✅ Checklist</button>
                             <button type="button" className="mini-btn mini-btn--danger" onClick={() => setConfirmDeleteApp(application)}>🗑 Delete</button>
@@ -1049,21 +1041,7 @@ export default function StudentDashboard() {
                           studentTz={getStudentTimeZone(profileRow?.time_zone)}
                           onOpen={(tab) => openApplicationModal(application, tab)}
                         />
-                        <div className="application-card__meta">
-                          <div className="meta-cell"><span>Term</span><strong>{application.term || '—'}</strong></div>
-                          <div className="meta-cell"><span>Major</span><strong>{application.major || '—'}</strong></div>
-                          <div className="meta-cell"><span>Decision</span><strong>{application.decision}</strong></div>
-                          <div className="meta-cell"><span>Recommendation</span><strong>{application.recommendation}</strong></div>
-                          <div className="meta-cell"><span>Deadline</span><strong>{application.deadline || '—'}</strong></div>
-                          <div className="meta-cell"><span>Status</span><strong>{application.status}</strong></div>
-                          <div className="meta-cell"><span>Platform</span><strong>{labelOf(PLATFORMS, application.platform, '—')}</strong></div>
-                        </div>
-                        {application.notes && <div className="application-notes"><span>Notes</span><p>{application.notes}</p></div>}
-                        <div className="doc-groups">
-                          {DOC_CATEGORIES.map(category => (
-                            <DocumentGroup key={category.key} studentId={me.id} application={application} category={category} />
-                          ))}
-                        </div>
+                        <ApplicationChecklist userId={me.id} application={application} refreshToken={checklistRefresh} />
                       </div>
                     )}
                   </div>
@@ -1231,7 +1209,7 @@ export default function StudentDashboard() {
         profileTimeZone={profileRow?.time_zone}
         applyingLevel={profileRow?.applying_level}
         financialAid={Boolean(profileRow?.will_apply_financial_aid)}
-        onClose={() => setAppModal({ open: false, application: null, tab: 'basics', nonce: 0 })}
+        onClose={() => { setAppModal({ open: false, application: null, tab: 'basics', nonce: 0 }); setChecklistRefresh((value) => value + 1) }}
         onSave={handleSaveApplication}
       />
 

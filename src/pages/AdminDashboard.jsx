@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import './AdminDashboard.css'
 import Avatar from '../components/Avatar'
-import DocumentGroup from '../components/DocumentGroup'
+import ApplicationChecklist from '../components/ApplicationChecklist'
 import '../components/Avatar.css'
 import { useAuth } from '../context/AuthContext'
 import {
@@ -41,11 +41,7 @@ function savePersisted(key, value) {
 
 const PIE_COLORS = ['#7c3aed', '#06b6d4', '#22c55e', '#f97316', '#ef4444', '#8b5cf6', '#14b8a6']
 
-const DOC_CATEGORIES = [
-  { key: 'application', label: 'Application' }, { key: 'transcript', label: 'Transcript' }, { key: 'recommendation', label: 'Recommendation' },
-  { key: 'resume', label: 'Resume / CV' }, { key: 'statement', label: 'Statement of Purpose' },
-  { key: 'test_score', label: 'Test Score' }, { key: 'other', label: 'Other' },
-]
+
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const YEARS = Array.from({ length: 16 }, (_, i) => String(2030 - i))
@@ -1073,9 +1069,7 @@ export default function AdminDashboard() {
                               </div>
                               {app.notes && <div className="application-notes"><span>Notes</span><p>{app.notes}</p></div>}
                               <div className="doc-groups">
-                                {DOC_CATEGORIES.map(cat => (
-                                  <DocumentGroup key={cat.key} studentId={selectedStudent.id} application={app} category={cat} allowVisibility={false} />
-                                ))}
+                                <ApplicationChecklist userId={selectedStudent.id} application={app} readOnly />
                               </div>
                             </div>
                           )}

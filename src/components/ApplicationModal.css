@@ -323,3 +323,10 @@
 .am-skeleton span { display: block; height: 64px; border-radius: 12px; background: linear-gradient(90deg, #edf0f5, #f9fafb, #edf0f5); }
 .am-row-card, .am-row-grid--choice { transition: opacity 150ms ease, transform 150ms ease; }
 .am-row--fading { opacity: 0; transform: translateY(-4px); pointer-events: none; }
+.am-check-filters, .am-suggestions { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+.am-check-filters button, .am-suggestions button { border:1px solid #ddd6fe; background:#fff; border-radius:999px; padding:7px 11px; color:#5b21b6; cursor:pointer; }
+.am-check-filters button[aria-pressed="true"] { background:#6d28d9; color:#fff; }
+.am-add-requirement { margin-top:12px; }
+.am-add-requirement input { padding:9px; border:1px solid #cbd5e1; border-radius:10px; }
+.am-stack--tight section > h4 { margin:12px 0 8px; color:#475569; }
+.am-stack--tight section > .am-row-card { margin-bottom:8px; }
