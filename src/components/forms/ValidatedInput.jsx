@@ -17,6 +17,7 @@
  */
 import { useState } from 'react'
 import Field from './Field'
+import Select from '../section/Select'
 import CharWordCounter from './CharWordCounter'
 import './forms.css'
 
@@ -99,26 +100,9 @@ export function ValidatedSelect({
   return (
     <Field label={label} required={required} error={error} hint={hint}>
       {({ id, describedBy, invalid }) => (
-        <select
-          id={id}
-          value={value ?? ''}
-          onChange={(e) => onChange?.(e.target.value || null)}
-          onBlur={() => setTouched(true)}
-          disabled={disabled}
-          aria-invalid={invalid || undefined}
-          aria-describedby={describedBy}
-        >
-          <option value="">{placeholder}</option>
-          {options.map((opt) => {
-            const key = typeof opt === 'string' ? opt : opt.key
-            const text = typeof opt === 'string' ? opt : opt.label
-            return (
-              <option key={key} value={key}>
-                {text}
-              </option>
-            )
-          })}
-        </select>
+        <Select id={id} value={value ?? ''} onChange={onChange} onBlur={() => setTouched(true)}
+          options={options} placeholder={placeholder} disabled={disabled}
+          aria-label={label} aria-invalid={invalid || undefined} aria-describedby={describedBy} />
       )}
     </Field>
   )
