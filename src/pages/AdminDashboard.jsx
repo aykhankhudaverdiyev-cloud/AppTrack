@@ -729,7 +729,8 @@ export default function AdminDashboard() {
         const next = [...existing]; next[idx] = result
         return { ...s, applications: next }
       }))
-    } catch (error) { console.error(error); alert(error?.message || 'Something went wrong.') }
+      return result
+    } catch (error) { console.error(error); throw error }
   }
 
   async function handleDeleteApplication(studentId, appId) {
@@ -1122,7 +1123,7 @@ export default function AdminDashboard() {
       )}
 
       <ProfileModal open={profileModal.open} student={profileModalStudent} onClose={() => setProfileModal({ open: false, studentId: null })} onSave={handleSaveProfile} />
-      <ApplicationModal open={appModal.open} studentId={appModal.studentId} application={appModal.application} onClose={() => setAppModal({ open: false, studentId: null, application: null })} onSave={handleSaveApplication} />
+      <ApplicationModal key={`${appModal.studentId || "none"}-${appModal.application?.id || "new"}-${appModal.open}`} open={appModal.open} studentId={appModal.studentId} application={appModal.application} onClose={() => setAppModal({ open: false, studentId: null, application: null })} onSave={(form) => handleSaveApplication(appModal.studentId, form)} />
       <LicenseModal open={licenseModal.open} studentId={licenseModal.studentId} license={licenseModal.license} onClose={() => setLicenseModal({ open: false, studentId: null, license: null })} onSave={handleSaveLicense} />
       <NotificationsPanel open={notifOpen} onClose={() => setNotifOpen(false)} notifications={notifications} settings={notifSettings} onToggleSetting={toggleNotifSetting} onApproveRequest={approveVisibilityRequest} onDeclineRequest={declineVisibilityRequest} onMarkRead={markNotificationRead} onClearResolved={clearResolvedNotifications} />
     </div>

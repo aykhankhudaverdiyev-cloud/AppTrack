@@ -471,7 +471,7 @@ export default function ProofBlock({
         {!disabled && (
           <span className="proof__links">
             <button type="button" className="edu-link" onClick={openChoose}>Choose from Documents</button>
-            <button type="button" className="edu-link" onClick={() => setUploadOpen(true)}>Upload</button>
+            <button type="button" className="edu-link" onClick={() => setUploadOpen(true)}>{section === 'application' ? '📎 Add file' : 'Upload'}</button>
           </span>
         )}
       </div>

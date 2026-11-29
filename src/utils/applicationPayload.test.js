@@ -55,7 +55,8 @@ test('UI-only state never reaches the database', () => {
   const f = { ...defaultApplicationForm(), country: 'HK', progressPercent: 80,
     documents: { transcript: [] }, student_id: 'x', updatedAt: 'yesterday' }
   const p = applicationFormToPayload(f, 'a1')
-  for (const key of ['country', 'progressPercent', 'documents', 'student_id', 'updatedAt']) {
+  assert.equal(p.country, 'HK')
+  for (const key of ['progressPercent', 'documents', 'student_id', 'updatedAt']) {
     assert.ok(!(key in p), `${key} leaked into the payload`)
   }
 })

@@ -18,7 +18,7 @@
  * Portal passwords are NEVER stored — URL + login email + applicant ID only.
  * ============================================================================
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import DatePicker from './section/DatePicker'
 import ProofBlock from './section/ProofBlock'
@@ -41,7 +41,7 @@ import {
   computeRequirementProgress, essayStatusToRequirementStatus,
 } from '../utils/applicationRequirements'
 import {
-  searchUniversities, fetchUniversityById, fetchApplicationWorkspace,
+  searchUniversities, fetchApplicationWorkspace,
   newApplicationRowId, saveApplicationChoices, saveApplicationDeadlines,
   saveApplicationRequirements, saveApplicationInterviews, saveApplicationEssayLinks,
 } from '../Services/ProfileServiceV2'
@@ -49,14 +49,10 @@ import './profile/MyProfileSection.css'
 import './ApplicationModal.css'
 
 const TABS = [
-  { key: 'basics', label: '📋 Basics' },
-  { key: 'portal', label: '🔐 Portal & fee' },
-  { key: 'fit', label: '🎯 Fit & research' },
-  { key: 'programs', label: '🎓 Programmes' },
-  { key: 'deadlines', label: '⏰ Deadlines' },
-  { key: 'checklist', label: '✅ Checklist' },
-  { key: 'interviews', label: '🎙️ Interviews' },
-  { key: 'decision', label: '🏁 Decision & aid' },
+  { key: 'basics', label: 'Overview' },
+  { key: 'checklist', label: 'Checklist' },
+  { key: 'deadlines', label: 'Dates' },
+  { key: 'decision', label: 'Decision & aid' },
 ]
 
 const STATUS_OPTIONS = ['Not Started', 'In Progress', 'Submitted', 'Accepted', 'Rejected', 'Deferred', 'Waitlisted']
@@ -84,7 +80,7 @@ function rowToForm(row) {
     replyDeadlineDate: reply.date,
     replyDeadlineTime: reply.time,
     replyDeadlineTz: b.replyDeadlineTz || '',
-    country: '',
+    country: b.country || '',
   }
 }
 
@@ -123,9 +119,7 @@ const countryKey = (id) => `apptrack.app_country.${id}`
 function readCountry(id) {
   try { return localStorage.getItem(countryKey(id)) || '' } catch { return '' }
 }
-function writeCountry(id, value) {
-  try { localStorage.setItem(countryKey(id), value || '') } catch { /* private mode */ }
-}
+
 
 const nextRow = (list, index, patch) => list.map((r, i) => (i === index ? { ...r, ...patch } : r))
 const without = (list, index) => list.filter((_, i) => i !== index)
@@ -163,13 +157,13 @@ function Check({ label, checked, onChange, hint }) {
   )
 }
 
-function Area({ label, value, onChange, rows = 3, hint, counter, placeholder }) {
+function Area({ label, value, onChange, onBlur, rows = 3, hint, counter, placeholder }) {
   return (
     <Field label={label} hint={hint}>
       {({ id }) => (
         <>
           <textarea id={id} value={value || ''} rows={rows} placeholder={placeholder}
-            onChange={(e) => onChange(e.target.value)} />
+            onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />
           {counter && <CharWordCounter value={value || ''} compact />}
         </>
       )}
@@ -205,16 +199,9 @@ function DeadlineSummary({ row, studentTz }) {
   )
 }
 
-function ListFooter({ state, onSave, label = 'Save changes' }) {
-  return (
-    <div className="am-list-foot">
-      <button type="button" className="mps-btn mps-btn--ghost" onClick={onSave}>
-        {state?.saving ? 'Saving…' : label}
-      </button>
-      {state?.error && <span className="am-error">{state.error}</span>}
-      {!state?.error && state?.savedAt && <span className="mps-status mps-status--saved">Saved</span>}
-    </div>
-  )
+function ListFooter({ state, onSave }) {
+  if (!state?.error) return null
+  return <div className="am-list-foot"><span className="am-error">{state.error}</span><button type="button" className="mps-btn mps-btn--ghost" onClick={state.retry || onSave}>Retry</button></div>
 }
 
 /* ───────────────────────────────── modal ───────────────────────────────── */
@@ -231,6 +218,10 @@ export default function ApplicationModal({
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [quickAid, setQuickAid] = useState(Boolean(financialAid))
+  const [quickDeadline, setQuickDeadline] = useState('')
+  const [platformEdited, setPlatformEdited] = useState(false)
+  const createdRef = useRef(false)
   const [matches, setMatches] = useState([])
 
   const [choices, setChoices] = useState([])
@@ -261,21 +252,32 @@ export default function ApplicationModal({
       ]).then(async ([rowRes, workspace]) => {
         if (rowRes.error) throw rowRes.error
         const f = rowToForm(rowRes.data)
-        let country = readCountry(appId)
-        if (f.universityId) {
-          const uni = await fetchUniversityById(f.universityId)
-          if (uni?.country) country = uni.country
+        let country = f.country
+        const legacy = !country && readCountry(appId)
+        if (legacy && /^([A-Z]{2}|OTHER)$/.test(legacy)) {
+          let query = supabase.from('applications').update({ country: legacy })
+            .eq('id', appId).eq('student_id', ownerId)
+          query = rowRes.data.country === null ? query.is('country', null) : query.eq('country', '')
+          const result = await query.select('country')
+          if (result.error) throw result.error
+          if (result.data?.length) country = result.data[0].country
+          else {
+            const current = await supabase.from('applications').select('country').eq('id', appId).eq('student_id', ownerId).single()
+            if (current.error) throw current.error
+            country = current.data?.country || ''
+          }
         }
         return { f, country: country || '', workspace }
       })
       : Promise.resolve({
-        f: { ...defaultApplicationForm(), degreeLevel: applyingLevel || '', country: '' },
+        f: { ...defaultApplicationForm(), degreeLevel: DEGREE_LEVELS.some((level) => level.key === applyingLevel) ? applyingLevel : 'bachelor', country: '', platform: 'university_portal' },
         country: '',
         workspace: { choices: [], deadlines: [], requirements: [], interviews: [], essayLinks: [], essayOptions: [] },
       })
     task
       .then(({ f, country, workspace }) => {
         if (!alive) return
+        if (!appId) { setQuickAid(Boolean(financialAid)); setQuickDeadline(''); setPlatformEdited(false) }
         setForm({ ...f, country })
         setChoices(workspace.choices.map(choiceFromRow))
         setDeadlines(workspace.deadlines.map(deadlineFromRow))
@@ -284,9 +286,10 @@ export default function ApplicationModal({
         setEssayLinks(workspace.essayLinks.map(linkFromRow))
         setEssayOptions(workspace.essayOptions || [])
         setLoadError('')
-        setActionError('')
+        if (!createdRef.current) setActionError('')
         setListState({})
-        setTab(appId ? (initialTab || 'basics') : 'basics')
+        setTab(appId ? (createdRef.current ? 'checklist' : (TABS.some((item) => item.key === initialTab) ? initialTab : initialTab === 'interviews' ? 'deadlines' : 'basics')) : 'basics')
+        createdRef.current = false
         setLoadedFor(key)
       })
       .catch((e) => {
@@ -321,7 +324,7 @@ export default function ApplicationModal({
   const setField = (key, value) => {
     setForm((f) => ({ ...f, [key]: value }))
     markDirty()
-    if (key === 'country' && appId) writeCountry(appId, value)
+    if (key === 'country' && !appId && !platformEdited) setForm((f) => ({ ...f, platform: value === 'US' ? 'common_app' : value === 'GB' ? 'ucas' : 'university_portal' }))
   }
 
   const handleUniversityChange = (value) => {
@@ -331,14 +334,14 @@ export default function ApplicationModal({
       university: value,
       universityId: exact?.id || null,
       country: exact?.country || f.country,
+      platform: !appId && !platformEdited && exact?.country ? (exact.country === 'US' ? 'common_app' : exact.country === 'GB' ? 'ucas' : 'university_portal') : f.platform,
     }))
     markDirty()
-    if (exact?.country && appId) writeCountry(appId, exact.country)
   }
 
   const handleRound = (value) => {
     const round = ROUNDS.find((r) => r.key === value)
-    setForm((f) => ({ ...f, round: value || '', isBinding: round?.binding ?? f.isBinding }))
+    setForm((f) => ({ ...f, round: value || '', isBinding: round?.binding ?? false }))
     markDirty()
   }
 
@@ -346,7 +349,7 @@ export default function ApplicationModal({
   const setListStatus = (kind, patch) =>
     setListState((s) => ({ ...s, [kind]: { ...(s[kind] || {}), ...patch } }))
 
-  const persist = useCallback(async (kind, rows, options) => {
+  const persist = useCallback(async function saveList(kind, rows, options) {
     if (!appId || !ownerId) return
     setListStatus(kind, { saving: true, error: '' })
     try {
@@ -366,7 +369,7 @@ export default function ApplicationModal({
       setListStatus(kind, { saving: false, savedAt: Date.now(), error: '' })
       notifyDataChanged()
     } catch (e) {
-      setListStatus(kind, { saving: false, error: e.message || 'Save failed' })
+      setListStatus(kind, { saving: false, error: e.message || 'Save failed', retry: () => saveList(kind, rows, options) })
     }
   }, [appId, ownerId, choiceRule.limit])
 
@@ -393,7 +396,7 @@ export default function ApplicationModal({
     if (commit) persist(kind, next)
   }
 
-  const changeRequirementStatus = async (index, status) => {
+  const changeRequirementStatus = async function saveRequirementStatus(index, status) {
     const row = requirements[index]
     const previous = row.status
     const next = nextRow(requirements, index, { status })
@@ -416,7 +419,7 @@ export default function ApplicationModal({
       notifyDataChanged()
     } catch (error) {
       setRequirements((rows) => rows.map((item) => item.reqKey === row.reqKey ? { ...item, status: previous } : item))
-      setListStatus('requirements', { saving: false, error: error.message || 'Could not save the requirement status.' })
+      setListStatus('requirements', { saving: false, error: error.message || 'Could not save the requirement status.', retry: () => saveRequirementStatus(index, status) })
     }
   }
 
@@ -437,14 +440,6 @@ export default function ApplicationModal({
     })
   }
 
-  const saveAllLists = () => {
-    persist('choices', choices)
-    persist('deadlines', deadlines)
-    persist('requirements', requirements)
-    persist('interviews', interviews)
-    persist('links', essayLinks)
-  }
-
   /* ---- create / close ---- */
   const handleCreate = async () => {
     if (!form.university.trim()) { setActionError('University is required.'); return }
@@ -453,8 +448,16 @@ export default function ApplicationModal({
     try {
       const saved = await onSave(applicationFormToPayload(form, null))
       if (!saved?.id) throw new Error('Application was created but no id was returned.')
+      const generated = generateRequirements({ degreeLevel: form.degreeLevel, platform: form.platform, country: form.country, universityName: form.university, financialAid: quickAid })
+        .map((g, index) => ({ id: newApplicationRowId(), reqKey: g.req_key, label: g.label, status: g.status || 'not_started', meta: { ...g.meta, generated: true }, sortOrder: index }))
+      try {
+        await saveApplicationRequirements(ownerId, saved.id, generated)
+        if (quickDeadline) await saveApplicationDeadlines(ownerId, saved.id, [{ id: newApplicationRowId(), kind: 'application', label: 'Application', date: quickDeadline, time: '12:00', originalTimezone: defaultTimeZoneForCountry(form.country) || 'UTC' }])
+      } catch (error) {
+        setActionError(`Application created, but checklist or deadline could not be saved: ${error.message}`)
+      }
+      createdRef.current = true
       setAppId(saved.id)
-      setTab('basics')
       notifyDataChanged()
     } catch (e) {
       setActionError(e.message || 'Could not create the application.')
@@ -474,7 +477,7 @@ export default function ApplicationModal({
   const generate = () => {
     const ctx = {
       degreeLevel: form.degreeLevel, platform: form.platform, country: form.country,
-      universityName: form.university, financialAid: Boolean(financialAid),
+      universityName: form.university, financialAid: quickAid,
     }
     const generated = generateRequirements(ctx)
     const existing = new Map(requirements.map((r) => [r.reqKey, r]))
@@ -513,11 +516,25 @@ export default function ApplicationModal({
   /* Tab renderers                                                       */
   /* ------------------------------------------------------------------ */
 
+  const renderQuickCreate = () => (
+    <Card title="Start an application">
+      <div className="mps-grid">
+        <Field label="University" required>{({ id }) => <><input id={id} list="am-uni-list" value={form.university} onChange={(e) => handleUniversityChange(e.target.value)} placeholder="Start typing a university name" /><datalist id="am-uni-list">{matches.map((u) => <option key={u.id} value={u.name}>{u.country}</option>)}</datalist></>}</Field>
+        <ValidatedSelect label="Country" value={form.country} onChange={(v) => setField('country', v || '')} options={COUNTRIES} />
+        <ValidatedSelect label="Round" value={form.round} onChange={handleRound} options={ROUNDS} />
+        <DatePicker mode="day" label="Main deadline (optional)" value={quickDeadline} onChange={setQuickDeadline} />
+        <ValidatedSelect label="Platform" value={form.platform} onChange={(v) => { setPlatformEdited(true); setField('platform', v || '') }} options={PLATFORMS} />
+        <ValidatedSelect label="Degree level" value={form.degreeLevel} onChange={(v) => setField('degreeLevel', v || '')} options={DEGREE_LEVELS} />
+      </div>
+      <Check label="I am applying for financial aid" checked={quickAid} onChange={setQuickAid} />
+    </Card>
+  )
+
   const renderBasics = () => (
     <div className="am-stack">
-      <Card title="University & programme" sub="Autocomplete uses the 123-university reference table. Free text is always allowed.">
+      <Card title="University & programme">
         <div className="mps-grid">
-          <Field label="University" required hint="Pick a suggestion to link it to the reference table and auto-fill the country.">
+          <Field label="University" required>
             {({ id }) => (
               <>
                 <input id={id} list="am-uni-list" value={form.university} required
@@ -531,9 +548,8 @@ export default function ApplicationModal({
               </>
             )}
           </Field>
-          <ValidatedSelect label="Country (for checklist rules)" value={form.country}
-            onChange={(v) => setField('country', v || '')} options={COUNTRIES}
-            hint="Used only to generate the right checklist; stored with the app locally." />
+          <ValidatedSelect label="Country" value={form.country}
+            onChange={(v) => setField('country', v || '')} options={COUNTRIES} />
           <ValidatedInput label="Programme" value={form.program} onChange={(v) => setField('program', v)} placeholder="e.g. MSc Computer Science" />
           <ValidatedInput label="Major" value={form.major} onChange={(v) => setField('major', v)} placeholder="e.g. Computer Science" />
           <ValidatedInput label="Campus" value={form.campus} onChange={(v) => setField('campus', v)} placeholder="e.g. Main campus, Satellite" />
@@ -541,17 +557,14 @@ export default function ApplicationModal({
             onChange={(v) => setField('degreeLevel', v || '')} options={DEGREE_LEVELS}
             hint="Drives the generated requirements checklist." />
         </div>
-        {form.universityId && <p className="am-hint">🔗 Linked to the universities reference table.</p>}
       </Card>
 
-      <Card title="Term & round" sub="Legacy text fields stay in sync for the admin and public views.">
+      <Card title="Term & round">
         <div className="mps-grid">
           <ValidatedSelect label="Term season" value={form.termSeason}
             onChange={(v) => setField('termSeason', v || '')} options={SEASON_OPTIONS} />
           <ValidatedInput label="Term year" value={form.termYear} onChange={(v) => setField('termYear', v)}
             validate={yearError} placeholder="2027" inputMode="numeric" />
-          <ValidatedInput label="Legacy term text" value={form.term} onChange={(v) => setField('term', v)}
-            hint="Auto-filled from season + year; edit freely for old records." placeholder="Fall 2027" />
           <ValidatedSelect label="Application platform" value={form.platform}
             onChange={(v) => setField('platform', v || '')} options={PLATFORMS} />
           <ValidatedSelect label="Round / deadline type" value={form.round}
@@ -570,16 +583,13 @@ export default function ApplicationModal({
         )}
       </Card>
 
-      <Card title="Tracking" sub="These legacy columns power StatusBadge, the visibility flow and the Overview stats.">
+      <Card title="Tracking">
         <div className="mps-grid">
           <ValidatedSelect label="Status" value={form.status} onChange={(v) => setField('status', v || 'Not Started')} options={STATUS_OPTIONS} />
           <ValidatedSelect label="Decision" value={form.decision} onChange={(v) => setField('decision', v || 'Pending')} options={DECISION_OPTIONS} />
           <ValidatedSelect label="Recommendation" value={form.recommendation} onChange={(v) => setField('recommendation', v || 'Pending')} options={RECOMMENDATION_OPTIONS} />
           <ValidatedSelect label="Visibility" value={form.visibility} onChange={(v) => setField('visibility', v || 'private')}
             options={[{ key: 'private', label: 'Private' }, { key: 'public', label: 'Public (admin approval)' }]} />
-          <DatePicker mode="day" label="Legacy deadline (date)" value={form.deadline}
-            onChange={(v) => setField('deadline', v)}
-            hint="Kept automatically from the main deadline in the Deadlines tab." />
         </div>
         <Area label="Notes" value={form.notes} onChange={(v) => setField('notes', v)} rows={3} counter
           placeholder="Internal notes about this application" />
@@ -716,7 +726,6 @@ export default function ApplicationModal({
         })}>＋ Add deadline</button>
         <ListFooter state={listState.deadlines} onSave={() => persist('deadlines', deadlines)} />
       </div>
-      <p className="am-hint">The main “Application” deadline keeps the legacy date column in sync for older views and the admin dashboard.</p>
     </Card>
   )
 
@@ -728,7 +737,7 @@ export default function ApplicationModal({
     return (
       <div className="am-stack">
         <Card title="Requirements checklist"
-          sub="Generated from level + platform + country, then fully editable. Progress is cached on the application."
+
           actions={<span className="am-count">{progress}% complete</span>}>
           <div className="new-progress-bar"><div className="new-progress-bar__fill new-progress-bar__fill--sky" style={{ width: `${progress}%` }} /></div>
           <div className="am-list-foot">
@@ -783,7 +792,7 @@ export default function ApplicationModal({
           </div>
         </Card>
 
-        <Card title="Linked essays" sub="Phase 2 essays attached to this university, with its AI-assistance rules."
+        <Card title="Linked essays"
           actions={<span className="am-count">{essayLinks.length}</span>}>
           {essayLinks.length === 0 && <p className="mps-empty">No essays linked. Link an essay to mark its checklist item complete.</p>}
           <div className="am-stack am-stack--tight">
@@ -853,7 +862,7 @@ export default function ApplicationModal({
             {row.date && row.time && <DeadlineSummary row={{ date: row.date, time: row.time, originalTimezone: row.originalTimezone }} studentTz={studentTz} />}
             <div className="mps-grid">
               <Area label="Prep notes" value={row.prepNotes} rows={2} counter
-                onChange={(v) => { editRow('interviews', i, { prepNotes: v }) }} />
+                onChange={(v) => { editRow('interviews', i, { prepNotes: v }) }} onBlur={() => persist('interviews', interviews)} />
               <DatePicker mode="day" label="Thank-you sent on" value={row.thankYouSentOn}
                 onChange={(v) => editRow('interviews', i, { thankYouSentOn: v }, true)} />
             </div>
@@ -897,7 +906,6 @@ export default function ApplicationModal({
               onChange={(v) => setField('replyDeadlineTz', v)} />
           </div>
           {form.replyDeadlineDate && form.replyDeadlineTime && <DeadlineSummary row={replyRow} studentTz={studentTz} />}
-          <p className="am-hint">The decision-letter attachment moves to the Documents library in Phase 5.</p>
         </Card>
 
         <Card title="Aid result" sub="Scholarship / aid awarded and the real net cost.">
@@ -922,16 +930,16 @@ export default function ApplicationModal({
   }
 
   const renderTab = () => {
-    if (!appId) return renderBasics()
+    if (!appId) return renderQuickCreate()
     switch (tab) {
       case 'portal': return renderPortal()
       case 'fit': return renderFit()
       case 'programs': return renderPrograms()
-      case 'deadlines': return renderDeadlines()
+      case 'deadlines': return <div className="am-stack">{renderDeadlines()}{renderInterviews()}</div>
       case 'checklist': return renderChecklist()
       case 'interviews': return renderInterviews()
       case 'decision': return renderDecision()
-      default: return renderBasics()
+      default: return <div className="am-stack">{renderBasics()}{renderPortal()}{renderFit()}{renderPrograms()}</div>
     }
   }
 
@@ -944,14 +952,18 @@ export default function ApplicationModal({
           <div className="am-head__text">
             <p className="modal__eyebrow">University applications</p>
             <h3>{appId ? (form.university || 'Application details') : 'New application'}</h3>
-            <p className="am-head__sub">
-              {appId
-                ? `${labelOf(PLATFORMS, form.platform, 'Platform not set')} · ${form.status} · ${progress}% checklist`
-                : 'Create the application first, then add deadlines, choices and the checklist.'}
-            </p>
+            {appId && <div className="am-head__meta">
+              {form.country && <span className="am-count">{form.country}</span>}
+              {form.round && <span className="am-count">{labelOf(ROUNDS, form.round)}</span>}
+              {form.isBinding && <span className="am-count">Binding</span>}
+              {(() => { const next = [...deadlines].filter((d) => d.date).sort((a, b) => a.date.localeCompare(b.date))[0]; if (!next) return null; const days = Math.ceil((new Date(`${next.date}T00:00:00`) - new Date(new Date().toDateString())) / 86400000); return <span className={`am-count ${days <= 3 && days >= 0 ? 'am-count--urgent' : days < 0 ? 'am-count--past' : ''}`}>{next.label || 'Deadline'} · {next.date} · {days < 0 ? 'Past' : `in ${days} days`}</span> })()}
+              <select aria-label="Application status" value={form.status} onChange={(e) => setField('status', e.target.value)}>{STATUS_OPTIONS.map((v) => <option key={v}>{v}</option>)}</select>
+              <span className="am-ring" aria-label="Checklist progress">{requirements.filter((r) => ['done', 'submitted', 'waived'].includes(r.status)).length}/{requirements.length}</span>
+            </div>}
           </div>
           <div className="am-head__actions">
-            {appId && <SaveStatus saving={saving} savedAt={savedAt} error={autosaveError} />}
+            {appId && <SaveStatus saving={saving || Object.values(listState).some((s) => s.saving)} savedAt={savedAt} error={autosaveError || Object.values(listState).find((s) => s.error)?.error} />}
+            {autosaveError && <button type="button" onClick={flush}>Retry</button>}
             <button type="button" className="drawer-close" aria-label="Close" onClick={handleClose}>×</button>
           </div>
         </div>
@@ -977,9 +989,6 @@ export default function ApplicationModal({
         </div>
 
         <div className="am-foot">
-          <div className="am-foot__hint">
-            {appId ? 'Changes save automatically · list rows save on blur' : 'University is required'}
-          </div>
           <div className="am-foot__actions">
             <button type="button" className="mps-btn mps-btn--ghost" onClick={handleClose}>
               {appId ? 'Done' : 'Cancel'}
@@ -987,11 +996,6 @@ export default function ApplicationModal({
             {!appId && (
               <button type="button" className="mps-btn" disabled={busy} onClick={handleCreate}>
                 {busy ? 'Creating…' : 'Create application'}
-              </button>
-            )}
-            {appId && (
-              <button type="button" className="mps-btn" onClick={async () => { await flush(); saveAllLists() }}>
-                Save everything
               </button>
             )}
           </div>

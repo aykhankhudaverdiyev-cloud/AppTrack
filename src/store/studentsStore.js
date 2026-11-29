@@ -68,7 +68,7 @@ function mapProfileToStudent(row) {
 export const APPLICATION_COLUMNS = [
   "id", "student_id", "user_id", "university", "program", "major", "term",
   "deadline", "status", "decision", "recommendation", "notes", "visibility",
-  "created_at", "university_id", "campus", "degree_level", "term_season",
+  "created_at", "university_id", "country", "campus", "degree_level", "term_season",
   "term_year", "deferred_entry", "platform", "round", "is_binding",
   "portal_url", "portal_email", "applicant_id", "portal_activated",
   "fee_amount", "fee_currency", "fee_waiver_requested", "fee_waiver_granted",
@@ -88,6 +88,7 @@ export const PUBLIC_APPLICATION_COLUMNS = [
 /** camelCase → snake_case whitelist (new columns only; legacy keys stay above). */
 const APPLICATION_FIELD_MAP = {
   universityId: ["university_id", "uuid"],
+  country: ["country", "text"],
   campus: ["campus", "text"],
   degreeLevel: ["degree_level", "text"],
   termSeason: ["term_season", "text"],
@@ -150,6 +151,7 @@ function normalizeApplicationValue(value, kind) {
 function mapApplicationV2(row) {
   return {
     universityId: row.university_id || null,
+    country: row.country || "",
     campus: row.campus || "",
     degreeLevel: row.degree_level || "",
     termSeason: row.term_season || "",

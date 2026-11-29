@@ -7,7 +7,7 @@
  *   • every legacy field is always present with its historical default;
  *   • `term` is derived from season + year but manual legacy text still wins;
  *   • new columns are sent as null/number/boolean, never undefined/NaN;
- *   • UI-only state (country, progress, documents...) is never sent to the DB.
+ *   • UI-only state (progress, documents...) is never sent to the DB.
  * ============================================================================
  */
 import { zonedInputToUtcIso } from './timezone.js'
@@ -56,7 +56,7 @@ export function applicationFormToPayload(f, appId) {
     status: f.status || 'Not Started', decision: f.decision || 'Pending',
     recommendation: f.recommendation || 'Pending', notes: f.notes || '',
     visibility: f.visibility || 'private',
-    universityId: f.universityId || null,
+    universityId: f.universityId || null, country: str(f.country),
     campus: str(f.campus), degreeLevel: str(f.degreeLevel),
     termSeason: str(f.termSeason), termYear: num(f.termYear),
     deferredEntry: Boolean(f.deferredEntry),

@@ -298,3 +298,23 @@
   .am-modal textarea { font-size: 16px; }
   .am-link-select { max-width: 100%; }
 }
+
+/* Step 4: the header and navigation remain visible while the body scrolls. */
+.am-modal { width: min(960px, 100%); }
+.am-head { flex-wrap: wrap; }
+.am-head__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.am-head__meta select { min-height: 36px; border: 1px solid #ddd6fe; border-radius: 9px; padding: 4px 8px; }
+.am-ring { display: inline-grid; place-items: center; border: 3px solid #8b5cf6; border-radius: 50%; width: 44px; height: 44px; font-size: 12px; font-weight: 700; }
+.am-count--urgent { color: #b91c1c; background: #fee2e2; }
+.am-count--past { color: #64748b; background: #f1f5f9; }
+.am-tabs { flex-wrap: wrap; overflow: visible; }
+.am-tab { min-height: 40px; flex: 1 1 auto; }
+.am-foot { justify-content: flex-end; }
+@media (max-width: 699px) {
+  .am-backdrop { padding: 0; }
+  .am-modal { width: 100%; max-height: 100dvh; height: 100dvh; border: 0; border-radius: 0; }
+  .am-head { padding: 12px 14px; }
+  .am-head__actions { margin-left: auto; }
+  .am-tabs { padding: 8px; gap: 4px; }
+  .am-tab { flex: 1 1 calc(50% - 4px); }
+}
