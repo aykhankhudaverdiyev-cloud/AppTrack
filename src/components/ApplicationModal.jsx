@@ -23,6 +23,7 @@ import { supabase } from '../lib/supabase'
 import DatePicker from './section/DatePicker'
 import ProofBlock from './section/ProofBlock'
 import RequirementStatus from './section/RequirementStatus'
+import { formatDate } from '../utils/dates'
 import {
   saveApplication, mapApplicationRow, APPLICATION_COLUMNS, notifyDataChanged,
 } from '../store/studentsStore'
@@ -71,14 +72,12 @@ const ITEM_SUGGESTIONS = ['Supplement essay', 'Scholarship essay', 'CSS Profile'
 
 const STATUS_OPTIONS = ['Not Started', 'In Progress', 'Submitted', 'Accepted', 'Rejected', 'Deferred', 'Waitlisted']
 const DECISION_OPTIONS = ['Pending', 'Accepted', 'Rejected', 'Deferred', 'Waitlisted']
-const RECOMMENDATION_OPTIONS = ['Pending', 'Submitted', 'Not Required']
 const CURRENCY_OPTIONS = CURRENCIES.map((c) => ({ key: c, label: c }))
 const SEASON_OPTIONS = TERM_SEASONS.map((s) => ({ key: s, label: s }))
 
 const urlError = (v) => (v && !/^https?:\/\/\S+\.\S+/.test(v) ? 'Enter a full URL starting with https://' : '')
 const emailError = (v) => (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? 'Enter a valid email address' : '')
 const yearError = (v) => (v && (!/^\d{4}$/.test(String(v)) || Number(v) < 2000 || Number(v) > 2100) ? 'Use a 4-digit year between 2000 and 2100' : '')
-const rateError = (v) => (v !== '' && v != null && (Number(v) < 0 || Number(v) > 100) ? 'Acceptance rate is a percentage between 0 and 100' : '')
 const moneyError = (v) => (v !== '' && v != null && Number(v) < 0 ? 'Amount cannot be negative' : '')
 
 function rowToForm(row) {
@@ -157,8 +156,8 @@ function Card({ title, sub, actions, children }) {
 function SaveStatus({ saving, savedAt, error }) {
   if (error) return <span className="mps-status mps-status--error" title={String(error.message || error)}>Save failed</span>
   if (saving) return <span className="mps-status mps-status--saving">Saving…</span>
-  if (savedAt) return <span className="mps-status mps-status--saved">Saved</span>
-  return <span className="mps-status mps-status--idle">Autosave on</span>
+  if (savedAt) return <span className="mps-status mps-status--saved">Saved ✓</span>
+  return null
 }
 
 function Check({ label, checked, onChange, hint }) {
@@ -628,11 +627,7 @@ export default function ApplicationModal({
             onChange={(v) => setField('platform', v || '')} options={PLATFORMS} />
           <ValidatedSelect label="Round / deadline type" value={form.round}
             onChange={handleRound} options={ROUNDS} />
-          <div className="am-check-stack">
-            <Check label="Deferred entry" checked={form.deferredEntry} onChange={(v) => setField('deferredEntry', v)} />
-            <Check label="Binding commitment" checked={form.isBinding} onChange={(v) => setField('isBinding', v)}
-              hint="Early Decision is binding — you must attend if admitted." />
-          </div>
+          {['ed1', 'ed2'].includes(form.round) && <span className="am-count">Binding</span>}
         </div>
         {['ed1', 'ed2'].includes(form.round) && (
           <div className="mps-warning">⚠️ Early Decision is binding: withdraw all other applications if admitted.</div>
@@ -646,7 +641,6 @@ export default function ApplicationModal({
         <div className="mps-grid">
           <ValidatedSelect label="Status" value={form.status} onChange={(v) => setField('status', v || 'Not Started')} options={STATUS_OPTIONS} />
           <ValidatedSelect label="Decision" value={form.decision} onChange={(v) => setField('decision', v || 'Pending')} options={DECISION_OPTIONS} />
-          <ValidatedSelect label="Recommendation" value={form.recommendation} onChange={(v) => setField('recommendation', v || 'Pending')} options={RECOMMENDATION_OPTIONS} />
           <ValidatedSelect label="Visibility" value={form.visibility} onChange={(v) => setField('visibility', v || 'private')}
             options={[{ key: 'private', label: 'Private' }, { key: 'public', label: 'Public (admin approval)' }]} />
         </div>
@@ -666,11 +660,10 @@ export default function ApplicationModal({
             validate={emailError} placeholder="you@example.com" />
           <ValidatedInput label="Applicant ID / reference" value={form.applicantId}
             onChange={(v) => setField('applicantId', v)} placeholder="e.g. 2027-123456" />
-          <div className="am-check-stack">
-            <Check label="Portal activated" checked={form.portalActivated} onChange={(v) => setField('portalActivated', v)} />
-          </div>
+          {form.portalUrl && !urlError(form.portalUrl) && <a className="mps-btn mps-btn--ghost" href={form.portalUrl} target="_blank" rel="noreferrer">Open ↗</a>}
+          {form.applicantId && <button type="button" className="mps-btn mps-btn--ghost" onClick={() => navigator.clipboard.writeText(form.applicantId).catch(() => setActionError('Could not copy applicant ID.'))}>Copy applicant ID</button>}
         </div>
-        <div className="mps-warning">🔒 Passwords are NEVER stored in AppTrack. Keep them in your own password manager.</div>
+        <p className="am-hint">Keep your password in a password manager; AppTrack does not store it.</p>
       </Card>
 
       <Card title="Application fee" sub="Fee waivers and payment dates.">
@@ -695,13 +688,9 @@ export default function ApplicationModal({
       <Card title="Fit assessment" sub="Reach / target / likely, with the reasoning behind it.">
         <div className="mps-grid">
           <ValidatedSelect label="Fit" value={form.fit} onChange={(v) => setField('fit', v || '')} options={FIT_OPTIONS} />
-          <ValidatedInput label="Published acceptance rate (%)" type="number" value={form.acceptanceRate}
-            onChange={(v) => setField('acceptanceRate', v)} validate={rateError} placeholder="12" inputMode="decimal" />
         </div>
-        <Area label="Why this fit?" value={form.fitReason} onChange={(v) => setField('fitReason', v)} counter
-          placeholder="Grades, test scores, cohort profile, admit rate for internationals…" />
       </Card>
-      <Card title="Why this university?" sub="Structured research notes — useful for essays and interviews.">
+      <details className="am-collapsible"><summary>Why this university</summary><Card title="Research notes" sub="Notes for your 'Why us' essay">
         <div className="mps-grid">
           <Area label="Courses" value={form.whyCourses} onChange={(v) => setField('whyCourses', v)} counter />
           <Area label="Professors / faculty" value={form.whyProfessors} onChange={(v) => setField('whyProfessors', v)} counter />
@@ -709,7 +698,7 @@ export default function ApplicationModal({
           <Area label="Useful links" value={form.whyLinks} onChange={(v) => setField('whyLinks', v)} counter
             placeholder="One URL per line" />
         </div>
-      </Card>
+      </Card></details>
     </div>
   )
 
@@ -750,7 +739,7 @@ export default function ApplicationModal({
     <Card title="Deadlines in the ORIGINAL time zone"
       sub="Enter the date/time printed by the university. AppTrack shows both the original and your local time."
       actions={<span className="am-count">{deadlines.length}</span>}>
-      <div className="mps-warning">🇭🇰 HK 12:00 → 🇦🇿 Baku 08:00 · 🇺🇸 New York 23:59 → 🇦🇿 Baku 08:59 <b>the next day</b>. Never convert deadlines by hand.</div>
+      <p className="am-hint">Also shown in your time (Baku).</p>
       {deadlines.length === 0 && <p className="mps-empty">No deadlines yet — add the application, supplements, documents and aid dates.</p>}
       <div className="am-stack am-stack--tight">
         {deadlines.map((row, i) => (
@@ -946,8 +935,6 @@ export default function ApplicationModal({
               onChange={(v) => setField('decisionAtDate', v)} />
             <DatePicker mode="day" label="Committed on" value={form.committedAtDate}
               onChange={(v) => setField('committedAtDate', v)} />
-            <ValidatedSelect label="Aid policy" value={form.aidPolicy}
-              onChange={(v) => setField('aidPolicy', v || '')} options={AID_POLICIES} />
           </div>
           <Area label="Conditions" value={form.decisionConditions} counter
             onChange={(v) => setField('decisionConditions', v)}
@@ -961,10 +948,12 @@ export default function ApplicationModal({
               onChange={(v) => setField('replyDeadlineTz', v)} />
           </div>
           {form.replyDeadlineDate && form.replyDeadlineTime && <DeadlineSummary row={replyRow} studentTz={studentTz} />}
+          <ProofBlock section="application" itemId={appId} userId={ownerId} label="decision_letter" title="Decision letter" allowVisibility />
         </Card>
 
-        <Card title="Aid result" sub="Scholarship / aid awarded and the real net cost.">
+        {(form.decision === 'Accepted' || form.aidScholarshipName || form.aidAmount || form.aidPeriod || form.netCostPerYear || form.aidRenewalConditions || form.aidPolicy) && <Card title="Aid result" sub="Scholarship / aid awarded and the real net cost.">
           <div className="mps-grid">
+            <ValidatedSelect label="Aid policy" value={form.aidPolicy} onChange={(v) => setField('aidPolicy', v || '')} options={AID_POLICIES} />
             <ValidatedInput label="Scholarship / award name" value={form.aidScholarshipName}
               onChange={(v) => setField('aidScholarshipName', v)} />
             <ValidatedInput label="Amount" type="number" value={form.aidAmount}
@@ -979,7 +968,7 @@ export default function ApplicationModal({
           <Area label="Renewal conditions" value={form.aidRenewalConditions} counter
             onChange={(v) => setField('aidRenewalConditions', v)}
             placeholder="e.g. GPA 3.3+, 30 credits per year, annual application" />
-        </Card>
+        </Card>}
       </div>
     )
   }
@@ -993,7 +982,7 @@ export default function ApplicationModal({
       case 'checklist': return renderChecklist()
       case 'interviews': return renderInterviews()
       case 'decision': return renderDecision()
-      default: return <div className="am-stack">{renderBasics()}{renderPortal()}{renderFit()}{renderPrograms()}</div>
+      default: return <div className="am-stack">{renderBasics()}<details className="am-collapsible" defaultOpen={Boolean(form.portalUrl || form.portalEmail || form.applicantId || form.feeAmount || form.feePaidOn || form.feeWaiverRequested || form.feeWaiverGranted)}><summary>Portal &amp; fee</summary>{renderPortal()}</details>{renderFit()}{['HK', 'SG', 'TW', 'KR', 'JP', 'CN'].includes(form.country) || choices.length ? renderPrograms() : <details className="am-collapsible"><summary>＋ Add ranked programmes</summary>{renderPrograms()}</details>}</div>
     }
   }
 
@@ -1012,13 +1001,13 @@ export default function ApplicationModal({
               {form.country && <span className="am-count">{form.country}</span>}
               {form.round && <span className="am-count">{labelOf(ROUNDS, form.round)}</span>}
               {form.isBinding && <span className="am-count">Binding</span>}
-              {(() => { const next = [...deadlines].filter((d) => d.date).sort((a, b) => a.date.localeCompare(b.date))[0]; if (!next) return null; const days = Math.ceil((new Date(`${next.date}T00:00:00`) - new Date(new Date().toDateString())) / 86400000); return <span className={`am-count ${days <= 3 && days >= 0 ? 'am-count--urgent' : days < 0 ? 'am-count--past' : ''}`}>{next.label || 'Deadline'} · {next.date} · {days < 0 ? 'Past' : `in ${days} days`}</span> })()}
+              {(() => { const next = [...deadlines].filter((d) => d.date).sort((a, b) => a.date.localeCompare(b.date))[0]; if (!next) return null; const days = Math.ceil((new Date(`${next.date}T00:00:00`) - new Date(new Date().toDateString())) / 86400000); return <span className={`am-count ${days <= 3 && days >= 0 ? 'am-count--urgent' : days < 0 ? 'am-count--past' : ''}`}>{next.label || 'Deadline'} · {formatDate(next.date, 'day')} · {days < 0 ? 'Past' : `in ${days} days`}</span> })()}
               <select aria-label="Application status" value={form.status} onChange={(e) => setField('status', e.target.value)}>{STATUS_OPTIONS.map((v) => <option key={v}>{v}</option>)}</select>
               <span className="am-ring" aria-label="Checklist progress">{requirements.filter((r) => ['done', 'submitted', 'waived'].includes(r.status)).length}/{requirements.length}</span>
             </div>}
           </div>
           <div className="am-head__actions">
-            {appId && <SaveStatus saving={saving || Object.values(listState).some((s) => s.saving)} savedAt={savedAt} error={autosaveError || Object.values(listState).find((s) => s.error)?.error} />}
+            {appId && <SaveStatus saving={saving || Object.values(listState).some((s) => s.saving)} savedAt={savedAt || Object.values(listState).find((state) => state.savedAt)?.savedAt} error={autosaveError || Object.values(listState).find((s) => s.error)?.error} />}
             {autosaveError && <button type="button" onClick={flush}>Retry</button>}
             <button type="button" className="drawer-close" aria-label="Close" onClick={handleClose}>×</button>
           </div>

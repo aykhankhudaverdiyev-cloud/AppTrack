@@ -330,3 +330,6 @@
 .am-add-requirement input { padding:9px; border:1px solid #cbd5e1; border-radius:10px; }
 .am-stack--tight section > h4 { margin:12px 0 8px; color:#475569; }
 .am-stack--tight section > .am-row-card { margin-bottom:8px; }
+.am-collapsible { border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; padding: 14px; }
+.am-collapsible > summary { cursor: pointer; color: #334155; font-weight: 700; }
+.am-collapsible[open] > summary { margin-bottom: 12px; }
