@@ -130,3 +130,12 @@ test('option lists match the DB CHECK constraints', () => {
   assert.equal(ROUNDS.find((r) => r.key === 'rea_scea').binding, false)
   assert.equal(new Set(ROUNDS.map((r) => r.key)).size, ROUNDS.length)
 })
+
+
+test('US aid and undergraduate checklists include optional IDOC and mid-year report', () => {
+  const undergraduate = generateRequirements({ country: 'US', degreeLevel: 'bachelor', financialAid: true })
+  assert.deepEqual(undergraduate.find((r) => r.req_key === 'idoc')?.meta.note, 'Only if the university uses IDOC')
+  assert.equal(undergraduate.find((r) => r.req_key === 'idoc')?.meta.optional, true)
+  assert.equal(undergraduate.find((r) => r.req_key === 'mid_year_report')?.meta.optional, true)
+  assert.equal(generateRequirements({ country: 'US', degreeLevel: 'master', financialAid: false }).some((r) => ['idoc', 'mid_year_report'].includes(r.req_key)), false)
+})

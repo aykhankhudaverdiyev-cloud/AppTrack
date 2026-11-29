@@ -271,12 +271,14 @@ export function generateRequirements(ctx = {}) {
   if (us && !grad && platform !== 'uc_application') {
     push('test_scores', 'SAT / ACT scores', { optional: true, note: 'Most US universities are test-optional' })
   }
+  if (us && !grad) push('mid_year_report', 'Mid-year report', { optional: true })
   if (c && c !== 'AZ' && c !== 'OTHER') {
     push('translated_transcript', 'Certified translation of documents', { optional: true, note: 'Only if the original is not in English' })
   }
   if (financialAid) {
     if (us) {
       push('css_profile', 'CSS Profile')
+      push('idoc', 'IDOC documents', { optional: true, note: 'Only if the university uses IDOC' })
       push('fafsa', 'FAFSA / US financial aid forms', { optional: true, note: 'For US citizens / eligible non-citizens' })
     } else {
       push('financial_aid_docs', 'Financial aid / scholarship documents')
