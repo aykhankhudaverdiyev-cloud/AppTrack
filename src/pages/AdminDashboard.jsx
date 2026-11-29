@@ -596,6 +596,7 @@ export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState('profile')
   const [expandedApplications, setExpandedApplications] = useState([])
   const [licenseModal, setLicenseModal] = useState({ open: false, studentId: null, license: null })
+  const [fadingLicenses, setFadingLicenses] = useState([])
   const [appModal, setAppModal] = useState({ open: false, studentId: null, application: null })
   const [profileModal, setProfileModal] = useState({ open: false, studentId: null })
 
@@ -767,10 +768,18 @@ export default function AdminDashboard() {
   }
 
   async function handleDeleteLicense(studentId, licenseId) {
-    try {
-      await deleteLicense(studentId, licenseId)
-      setStudents(p => p.map(s => s.id === studentId ? { ...s, licenses: (s.licenses || []).filter(l => l.id !== licenseId) } : s))
-    } catch (error) { console.error(error); alert(error?.message || 'Something went wrong.') }
+    const license = students.find((student) => student.id === studentId)?.licenses?.find((item) => item.id === licenseId)
+    if (!license || fadingLicenses.includes(licenseId)) return
+    setFadingLicenses((ids) => [...ids, licenseId])
+    const pending = deleteLicense(studentId, licenseId).then(() => null, (error) => error)
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    setStudents((rows) => rows.map((student) => student.id === studentId ? { ...student, licenses: (student.licenses || []).filter((item) => item.id !== licenseId) } : student))
+    const error = await pending
+    setFadingLicenses((ids) => ids.filter((id) => id !== licenseId))
+    if (error) {
+      setStudents((rows) => rows.map((student) => student.id === studentId && !(student.licenses || []).some((item) => item.id === licenseId) ? { ...student, licenses: [...(student.licenses || []), license] } : student))
+      alert(error.message || 'Could not delete. Please try again.')
+    }
   }
 
   const activeFiltersCount = [filterUniversity, filterGender, filterDecision].filter(f => f !== 'all').length
@@ -1090,7 +1099,7 @@ export default function AdminDashboard() {
                   {(selectedStudent.licenses || []).length > 0 ? (
                     <div className="cert-list">
                       {selectedStudent.licenses.map(cert => (
-                        <article key={cert.id} className="cert-item">
+                        <article key={cert.id} className={`cert-item ${fadingLicenses.includes(cert.id) ? "cert-item--fading" : ""}`}>
                           <div className="cert-item__logo">{(cert.issuer || cert.name || 'C')[0]}</div>
                           <div className="cert-item__body">
                             <div className="cert-item__row">

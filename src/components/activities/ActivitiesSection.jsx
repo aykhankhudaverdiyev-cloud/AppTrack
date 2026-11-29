@@ -192,10 +192,10 @@ function ActivityCard({ row, selected, isNew, onOpen, onEdit, onDuplicate, onMov
 
 /* ── section ─────────────────────────────────────────────────────────────── */
 
-export default function ActivitiesSection({ userId, active = true }) {
+export default function ActivitiesSection({ userId, active = true, prefetch = false }) {
   const attachments = usePendingAttachments(userId, 'activity')
   const { attach, requestDiscard } = attachments
-  const actions = useActivities(userId, active)
+  const actions = useActivities(userId, active, prefetch)
   const { items, loading, error } = actions
   const [searchParams, setSearchParams] = useSearchParams()
   const [adding, setAdding] = useState(() => Boolean(readCreateDraft(userId && `activities:${userId}`)))

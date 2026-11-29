@@ -19,7 +19,7 @@ const byRank = (items) => [...items].sort((a, b) => {
   return order !== 0 ? order : String(a.created_at || '').localeCompare(String(b.created_at || ''))
 })
 
-export function useActivities(userId, active = true) {
+export function useActivities(userId, active = true, prefetch = false) {
   const [items, setItemsState] = useState([])
   const revision = useRef(0)
   const loaded = useRef(false)
@@ -32,7 +32,7 @@ export function useActivities(userId, active = true) {
   useEffect(() => { itemsRef.current = items }, [items])
 
   useEffect(() => {
-    if (!userId || !active) return undefined
+    if (!userId || (!active && (!prefetch || loaded.current))) return undefined
     let cancelled = false
     const startedAt = revision.current
     // Kick off in a microtask so the effect body itself never sets state.
@@ -50,7 +50,7 @@ export function useActivities(userId, active = true) {
       }
     })
     return () => { cancelled = true }
-  }, [userId, attempt, active])
+  }, [userId, attempt, active, prefetch])
 
   const retry = useCallback(() => setAttempt((value) => value + 1), [])
 

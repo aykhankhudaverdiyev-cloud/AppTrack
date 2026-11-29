@@ -144,6 +144,16 @@ export default function StudentDashboard() {
   useEffect(() => {
     Promise.resolve().then(() => setVisitedSections((previous) => previous.has(activeTab) ? previous : new Set([...previous, activeTab])))
   }, [activeTab])
+  useEffect(() => {
+    if (loading || !user?.id) return undefined
+    const prefetch = () => setVisitedSections((previous) => new Set([...previous, 'education', 'activities', 'projects', 'honors', 'test_scores', 'documents', 'applications']))
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(prefetch)
+      return () => window.cancelIdleCallback?.(id)
+    }
+    const id = setTimeout(prefetch, 1500)
+    return () => clearTimeout(id)
+  }, [loading, user?.id])
   const [publicStudents, setPublicStudents] = useState([])
   const [selectedPublicStudent, setSelectedPublicStudent] = useState(null)
   const [publicStudentActiveTab, setPublicStudentActiveTab] = useState('profile')
@@ -955,24 +965,24 @@ export default function StudentDashboard() {
 
         {(activeTab === 'test_scores' || visitedSections.has('test_scores')) && (
           <div hidden={activeTab !== 'test_scores'}>
-          <TestScoresSection key={user?.id} userId={user?.id} active={activeTab === 'test_scores'} onOpenApplications={() => setActiveTab('applications')} />
+          <TestScoresSection key={user?.id} userId={user?.id} active={activeTab === 'test_scores'} prefetch onOpenApplications={() => setActiveTab('applications')} />
           </div>
         )}
         {(activeTab === 'honors' || visitedSections.has('honors')) && (
           <div hidden={activeTab !== 'honors'}>
-          <HonorsSection key={user?.id} userId={user?.id} active={activeTab === 'honors'} />
+          <HonorsSection key={user?.id} userId={user?.id} active={activeTab === 'honors'} prefetch />
           </div>
         )}
         {(activeTab === 'education' || visitedSections.has('education')) && (
           <div hidden={activeTab !== 'education'}>
-          <EducationSection key={user?.id} userId={user?.id} active={activeTab === 'education'} />
+          <EducationSection key={user?.id} userId={user?.id} active={activeTab === 'education'} prefetch />
           </div>
         )}
 
         {/* ACTIVITIES: unified list (multi-category, drag-ranked) */}
         {(activeTab === 'activities' || visitedSections.has('activities')) && (
           <div hidden={activeTab !== 'activities'}>
-          <ActivitiesSection key={user?.id} userId={user?.id} active={activeTab === 'activities'} />
+          <ActivitiesSection key={user?.id} userId={user?.id} active={activeTab === 'activities'} prefetch />
           </div>
         )}
 
@@ -980,7 +990,7 @@ export default function StudentDashboard() {
         {(activeTab === 'projects' || visitedSections.has('projects')) && (
           <div hidden={activeTab !== 'projects'}>
           <ProjectsSection
-            active={activeTab === 'projects'}
+            active={activeTab === 'projects'} prefetch
             key={user?.id}
             userId={user?.id}
             activities={academic.activities || []}

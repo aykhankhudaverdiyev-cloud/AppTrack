@@ -3916,3 +3916,5 @@ textarea {
   .new-filters-panel__selects { grid-template-columns: 1fr; }
   .new-hero-card__content { padding: 0 16px 20px; }
 }
+.cert-item { transition: opacity 150ms ease, transform 150ms ease; }
+.cert-item--fading { opacity: 0; transform: translateY(-4px); pointer-events: none; }

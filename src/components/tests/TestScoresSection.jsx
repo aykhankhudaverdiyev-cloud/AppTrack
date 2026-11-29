@@ -110,10 +110,10 @@ function TestCard({ attempt, selected, isNew, onOpen, onEdit, onDuplicate, onDel
 
 /* ── section ────────────────────────────────────────────────────────────── */
 
-export default function TestScoresSection({ userId, onOpenApplications, active = true }) {
+export default function TestScoresSection({ userId, onOpenApplications, active = true, prefetch = false }) {
   const attachments = usePendingAttachments(userId, 'test')
   const { attach, requestDiscard } = attachments
-  const actions = useTests(userId, active)
+  const actions = useTests(userId, active, prefetch)
   const { items, loading, error } = actions
   const { toast, showToast, hideToast } = useUndoToast()
   const [searchParams, setSearchParams] = useSearchParams()

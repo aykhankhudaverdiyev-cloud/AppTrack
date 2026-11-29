@@ -404,6 +404,15 @@ export async function deleteApplicationRequirements(userId, applicationId, keys)
   if (!data || data.length !== removed.length) throw new Error("Could not delete. Please try again.")
 }
 
+export async function refreshRequirementProgress(userId, applicationId) {
+  const { data, error } = await supabase.from("application_requirements").select("status")
+    .eq("user_id", userId).eq("application_id", applicationId)
+  if (error) throw error
+  const progress = computeRequirementProgress(data || [])
+  await patchLegacyApplication(userId, applicationId, { progress_percent: progress })
+  return progress
+}
+
 // Patch only the intended fields of one row; status is deliberately excluded.
 export async function updateApplicationRequirement(userId, applicationId, key, patch) {
   const fields = {}

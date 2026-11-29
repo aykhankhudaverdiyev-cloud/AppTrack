@@ -120,10 +120,10 @@ function ProjectCard({ project, selected, isNew, onOpen, onEdit, onDuplicate, on
 
 /* ── section ─────────────────────────────────────────────────────────────── */
 
-export default function ProjectsSection({ userId, activities = [], level, library, active = true }) {
+export default function ProjectsSection({ userId, activities = [], level, library, active = true, prefetch = false }) {
   const attachments = usePendingAttachments(userId, 'project')
   const { attach, requestDiscard } = attachments
-  const actions = useProjects(userId, active)
+  const actions = useProjects(userId, active, prefetch)
   const { items, loading, error } = actions
   const [searchParams, setSearchParams] = useSearchParams()
   const [adding, setAdding] = useState(() => Boolean(readCreateDraft(userId && `projects:${userId}`)))

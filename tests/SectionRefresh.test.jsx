@@ -21,3 +21,11 @@ it('keeps section data visible while refreshing and does not replace a newer edi
  await act(async () => { finish([{ id: 'p', title: 'Stale' }]) })
  expect(result.current.items[0].title).toBe('Edited')
 })
+it('prefetches while hidden and shows cached rows when first activated', async () => {
+ api.list.mockReset().mockResolvedValue([{ id: 'p', title: 'Prefetched' }])
+ const { result, rerender } = renderHook(({ active }) => useProjects('student', active, true), { initialProps: { active: false } })
+ await waitFor(() => expect(result.current.items[0]?.title).toBe('Prefetched'))
+ rerender({ active: true })
+ expect(result.current.items[0].title).toBe('Prefetched')
+ expect(result.current.loading).toBe(false)
+})

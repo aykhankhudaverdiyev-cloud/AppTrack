@@ -43,7 +43,7 @@ import {
 import {
   searchUniversities, fetchApplicationWorkspace,
   newApplicationRowId, saveApplicationChoices, saveApplicationDeadlines,
-  saveApplicationRequirements, deleteApplicationRequirements, updateApplicationRequirement, saveApplicationInterviews, saveApplicationEssayLinks,
+  saveApplicationRequirements, deleteApplicationRequirements, updateApplicationRequirement, refreshRequirementProgress, saveApplicationInterviews, saveApplicationEssayLinks,
 } from '../Services/ProfileServiceV2'
 import './profile/MyProfileSection.css'
 import './ApplicationModal.css'
@@ -367,6 +367,12 @@ export default function ApplicationModal({
       } else if (kind === 'requirements') {
         if (options?.removedKeys?.length && !options?.generate) {
           await deleteApplicationRequirements(ownerId, appId, options.removedKeys)
+          try {
+            const pct = await refreshRequirementProgress(ownerId, appId)
+            setForm((f) => ({ ...f, progressPercent: pct }))
+          } catch {
+            setActionError('Item deleted, but progress could not be refreshed.')
+          }
         } else if (options?.patch) {
           await updateApplicationRequirement(ownerId, appId, options.key, options.patch)
         } else {

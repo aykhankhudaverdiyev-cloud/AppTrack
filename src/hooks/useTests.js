@@ -12,7 +12,7 @@ import {
   createTest, deleteTest, duplicateTest, listTests, restoreTest, saveSections as saveSectionsApi, setBestTest, updateTest,
 } from '../Services/testsApi'
 
-export function useTests(userId, active = true) {
+export function useTests(userId, active = true, prefetch = false) {
   const [items, setItemsState] = useState([])
   const revision = useRef(0)
   const loaded = useRef(false)
@@ -25,7 +25,7 @@ export function useTests(userId, active = true) {
   useEffect(() => { itemsRef.current = items }, [items])
 
   useEffect(() => {
-    if (!userId || !active) return undefined
+    if (!userId || (!active && (!prefetch || loaded.current))) return undefined
     let cancelled = false
     const startedAt = revision.current
     Promise.resolve().then(async () => {
@@ -42,7 +42,7 @@ export function useTests(userId, active = true) {
       }
     })
     return () => { cancelled = true }
-  }, [userId, attempt, active])
+  }, [userId, attempt, active, prefetch])
 
   const retry = useCallback(() => setAttempt((value) => value + 1), [])
 
