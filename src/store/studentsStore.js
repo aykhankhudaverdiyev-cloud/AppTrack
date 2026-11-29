@@ -18,10 +18,10 @@ export function offDataChanged(callback) {
   _dataChangeListeners.delete(callback)
 }
 
-export function notifyDataChanged() {
+export function notifyDataChanged(scope = "all") {
   _dataChangeListeners.forEach((cb) => {
     try {
-      cb()
+      cb(scope)
     } catch (err) {
       console.error("Data change listener error:", err)
     }
@@ -312,17 +312,20 @@ export function useStudents() {
 
     load()
 
+    let timer
+    const scheduleLoad = () => { clearTimeout(timer); timer = setTimeout(load, 500) }
     const channel = supabase
       .channel("profiles-store-changes")
-      .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, load)
-      .on("postgres_changes", { event: "*", schema: "public", table: "applications" }, load)
-      .on("postgres_changes", { event: "*", schema: "public", table: "document_links" }, load)
-      .on("postgres_changes", { event: "*", schema: "public", table: "licenses" }, load)
-      .on("postgres_changes", { event: "*", schema: "public", table: "license_media" }, load)
+      .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, scheduleLoad)
+      .on("postgres_changes", { event: "*", schema: "public", table: "applications" }, scheduleLoad)
+      .on("postgres_changes", { event: "*", schema: "public", table: "document_links" }, scheduleLoad)
+      .on("postgres_changes", { event: "*", schema: "public", table: "licenses" }, scheduleLoad)
+      .on("postgres_changes", { event: "*", schema: "public", table: "license_media" }, scheduleLoad)
       .subscribe()
 
     return () => {
       active = false
+      clearTimeout(timer)
       supabase.removeChannel(channel)
     }
   }, [])
@@ -679,7 +682,7 @@ export async function saveApplication(studentId, payload) {
       .single()
 
     if (error) throw error
-    notifyDataChanged()
+    notifyDataChanged("applications")
     return mapApplicationRow(data)
   }
 
@@ -690,19 +693,21 @@ export async function saveApplication(studentId, payload) {
     .single()
 
   if (error) throw error
-  notifyDataChanged()
+  notifyDataChanged("applications")
   return mapApplicationRow(data)
 }
 
 export async function deleteApplication(studentId, applicationId) {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("applications")
     .delete()
     .eq("id", applicationId)
     .eq("student_id", studentId)
+    .select("id")
 
   if (error) throw error
-  notifyDataChanged()
+  if (!data?.length) throw new Error("Could not delete. Please try again.")
+  notifyDataChanged("applications")
   return true
 }
 
@@ -716,7 +721,7 @@ export async function setApplicationVisibility(studentId, applicationId, visibil
     .single()
 
   if (error) throw error
-  notifyDataChanged()
+  notifyDataChanged("applications")
   return mapApplicationRow(data)
 }
 
@@ -762,13 +767,15 @@ export async function saveLicense(studentId, payload) {
 }
 
 export async function deleteLicense(studentId, licenseId) {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("licenses")
     .delete()
     .eq("id", licenseId)
     .eq("user_id", studentId)
+    .select("id")
 
   if (error) throw error
+  if (!data?.length) throw new Error("Could not delete. Please try again.")
   notifyDataChanged()
   return true
 }
@@ -853,15 +860,17 @@ export async function deleteLicenseMediaFile(studentId, mediaId) {
 }
 
 export async function deleteStudent(studentId) {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("profiles")
     .delete()
     .eq("id", studentId)
+    .select("id")
 
   if (error) {
     console.error("deleteStudent error:", error)
     throw error
   }
+  if (!data?.length) throw new Error("Could not delete. Please try again.")
   notifyDataChanged()
   return true
 }

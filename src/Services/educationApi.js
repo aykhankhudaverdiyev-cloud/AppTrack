@@ -92,12 +92,13 @@ export async function updateEntry(userId, id, fields) {
 }
 
 export async function deleteEntry(userId, id) {
-  unwrap(await supabase
+  const deleted = unwrap(await supabase
     .from('education_entries')
     .delete()
     .eq('id', id)
     .eq('user_id', userId)
     .select('id'))
+  if (!deleted?.length) throw new Error('Could not delete. Please try again.')
   notifyDataChanged()
 }
 

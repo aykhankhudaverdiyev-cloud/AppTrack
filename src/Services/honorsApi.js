@@ -63,7 +63,8 @@ export async function updateHonor(userId, id, draft) {
 }
 
 export async function deleteHonor(userId, id) {
-  unwrap(await supabase.from('honors').delete().eq('id', id).eq('user_id', userId).select('id'))
+  const deleted = unwrap(await supabase.from('honors').delete().eq('id', id).eq('user_id', userId).select('id'))
+  if (!deleted?.length) throw new Error('Could not delete. Please try again.')
 }
 
 export async function restoreHonor(userId, row) {

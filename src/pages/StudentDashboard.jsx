@@ -204,11 +204,14 @@ export default function StudentDashboard() {
     }
     initialise()
     const tables = ['education_entries', 'grade_rows', 'test_attempts', 'test_section_scores', 'score_sending', 'honors', 'activities', 'projects', 'publications']
+    let reloadTimer
+    const scheduleReload = () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(reload, 500) }
     let channel = supabase.channel(`academic-library-${user.id}`)
-    for (const table of tables) channel = channel.on('postgres_changes', { event: '*', schema: 'public', table, filter: `user_id=eq.${user.id}` }, reload)
+    for (const table of tables) channel = channel.on('postgres_changes', { event: '*', schema: 'public', table, filter: `user_id=eq.${user.id}` }, scheduleReload)
     channel.subscribe()
-    onDataChanged(reload)
-    return () => { cancelled = true; supabase.removeChannel(channel); offDataChanged(reload) }
+    const onChange = (scope) => { if (scope !== 'applications') scheduleReload() }
+    onDataChanged(onChange)
+    return () => { cancelled = true; clearTimeout(reloadTimer); supabase.removeChannel(channel); offDataChanged(onChange) }
   }, [user?.id, academicRetry])
 
   // Only rewrite the URL on a tab change. Child pages own their filter and selection.
@@ -360,20 +363,27 @@ export default function StudentDashboard() {
   useEffect(() => {
     loadMyProfile()
     loadPublicStudents()
+    let myTimer, publicTimer
+    const scheduleMy = () => { clearTimeout(myTimer); myTimer = setTimeout(loadMyProfile, 500) }
+    const schedulePublic = () => { clearTimeout(publicTimer); publicTimer = setTimeout(loadPublicStudents, 500) }
+    const publicApplicationChanged = (event) => {
+      const owner = event.new?.student_id || event.old?.student_id
+      if (owner !== user?.id) schedulePublic()
+    }
     const channel = supabase.channel('student-dashboard-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `id=eq.${user?.id}` }, loadMyProfile)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'applications', filter: `student_id=eq.${user?.id}` }, loadMyProfile)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'application_deadlines', filter: `user_id=eq.${user?.id}` }, loadMyProfile)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'application_requirements', filter: `user_id=eq.${user?.id}` }, loadMyProfile)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'licenses', filter: `user_id=eq.${user?.id}` }, loadMyProfile)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'license_media', filter: `user_id=eq.${user?.id}` }, loadMyProfile)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `profile_visibility=eq.public` }, loadPublicStudents)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'applications', filter: `visibility=eq.public` }, loadPublicStudents)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'licenses', filter: `visibility=eq.public` }, loadPublicStudents)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `id=eq.${user?.id}` }, scheduleMy)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'applications', filter: `student_id=eq.${user?.id}` }, scheduleMy)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'application_deadlines', filter: `user_id=eq.${user?.id}` }, scheduleMy)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'application_requirements', filter: `user_id=eq.${user?.id}` }, scheduleMy)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'licenses', filter: `user_id=eq.${user?.id}` }, scheduleMy)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'license_media', filter: `user_id=eq.${user?.id}` }, scheduleMy)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `profile_visibility=eq.public` }, schedulePublic)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'applications', filter: `visibility=eq.public` }, publicApplicationChanged)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'licenses', filter: `visibility=eq.public` }, schedulePublic)
       .subscribe()
-    const handler = () => { loadMyProfile(); loadPublicStudents() }
+    const handler = (scope) => { scheduleMy(); if (scope !== 'applications') schedulePublic() }
     onDataChanged(handler)
-    return () => { supabase.removeChannel(channel); offDataChanged(handler) }
+    return () => { clearTimeout(myTimer); clearTimeout(publicTimer); supabase.removeChannel(channel); offDataChanged(handler) }
   }, [user?.id, loadMyProfile, loadPublicStudents])
 
   const handleProfileVisibility = useCallback(async (key, value) => {
@@ -469,9 +479,9 @@ export default function StudentDashboard() {
   const handleSaveApplication = useCallback(async payload => {
     if (!user?.id) return null
     const saved = await saveApplication(user.id, payload)
-    await loadMyProfile()
+    setMe((current) => ({ ...current, applications: current.applications.some((a) => a.id === saved.id) ? current.applications.map((a) => a.id === saved.id ? { ...a, ...saved } : a) : [saved, ...current.applications] }))
     return saved
-  }, [user?.id, loadMyProfile])
+  }, [user?.id])
 
   const openApplicationModal = useCallback((application = null, tab = 'basics') => {
     setAppModal({ open: true, application, tab, nonce: Date.now() })
@@ -479,8 +489,13 @@ export default function StudentDashboard() {
 
   const handleDeleteApplication = useCallback(async id => {
     if (!user?.id) return
-    try { await deleteApplication(user.id, id); await loadMyProfile() } catch (e) { console.error(e) }
-  }, [user?.id, loadMyProfile])
+    const removed = me.applications.find((a) => a.id === id)
+    setMe((current) => ({ ...current, applications: current.applications.filter((a) => a.id !== id) }))
+    try { await deleteApplication(user.id, id) } catch (e) {
+      if (removed) setMe((current) => ({ ...current, applications: [...current.applications, removed] }))
+      alert(e.message || 'Could not delete. Please try again.')
+    }
+  }, [user?.id, me.applications])
 
 
   const handleSaveLicense = useCallback(async payload => {

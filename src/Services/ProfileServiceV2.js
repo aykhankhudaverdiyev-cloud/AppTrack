@@ -308,8 +308,9 @@ async function syncRows(table, userId, applicationId, rows, toRow, parentKey = "
   const stale = (existing || []).map((r) => r.id).filter((id) => !keep.has(id))
   const removeStale = async () => {
     if (!stale.length) return
-    const { error } = await supabase.from(table).delete().in("id", stale).eq("user_id", userId).eq(parentKey, applicationId)
+    const { data, error } = await supabase.from(table).delete().in("id", stale).eq("user_id", userId).eq(parentKey, applicationId).select("id")
     if (error) throw error
+    if (!data || data.length !== stale.length) throw new Error("Could not delete. Please try again.")
   }
   // Application child tables have additional unique keys; preserve their Phase 3
   // deletion order. Academic child tables can safely upsert before deleting.
@@ -352,7 +353,7 @@ export async function saveApplicationDeadlines(userId, applicationId, deadlines 
   const clean = deadlines
     .map((d) => ({
       ...d,
-      due_at: zonedInputToUtcIso(d.date, d.time, d.originalTimezone || "UTC") || d.dueAtIso || null,
+      due_at: zonedInputToUtcIso(d.date, d.time || "23:59", d.originalTimezone || "UTC") || d.dueAtIso || null,
     }))
     .filter((d) => d.due_at)
   await syncRows("application_deadlines", userId, applicationId, clean, (row) => ({
@@ -389,9 +390,10 @@ export async function saveApplicationRequirements(userId, applicationId, require
   // created a requirement after this list was loaded.
   const removed = [...new Set(removedKeys)].filter((key) => key && !seen.has(key))
   if (removed.length) {
-    const { error } = await supabase.from("application_requirements").delete()
-      .eq("user_id", userId).eq("application_id", applicationId).in("req_key", removed)
+    const { data, error } = await supabase.from("application_requirements").delete()
+      .eq("user_id", userId).eq("application_id", applicationId).in("req_key", removed).select("id")
     if (error) throw error
+    if (!data || data.length !== removed.length) throw new Error("Could not delete. Please try again.")
   }
   if (clean.length) {
     const payload = clean.map((row, index) => ({
@@ -518,8 +520,9 @@ export async function syncSectionScores(userId, attemptId, rows = []) {
 
 export async function deleteAcademicRow(table, userId, id) {
   if (!Object.hasOwn(ACADEMIC_COLUMNS, table)) throw new Error('Invalid academic table')
-  const { error } = await supabase.from(table).delete().eq('id', id).eq('user_id', userId)
+  const { data, error } = await supabase.from(table).delete().eq('id', id).eq('user_id', userId).select('id')
   if (error) throw error
+  if (!data?.length) throw new Error('Could not delete. Please try again.')
   notifyDataChanged()
 }
 export const deleteEducationEntry = (userId, id) => deleteAcademicRow('education_entries', userId, id)

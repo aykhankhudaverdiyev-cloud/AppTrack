@@ -18,7 +18,7 @@ vi.mock('../src/lib/supabase', () => ({ supabase: {
       in() { return Promise.resolve({ data: table === 'document_files' ? [{ id: 'd1', title: 'One' }, { id: 'd2', title: 'Two' }]
         : table === 'applications' ? [{ id: 'app', university: 'MIT' }]
           : [{ application_id: 'app', req_key: 'transcript', label: 'Official transcript' }], error: null }) },
-      then(resolve) { resolve({ data: null, error: null }) },
+      then(resolve) { resolve({ data: [{ id: 'l1' }], error: null }) },
     }
     return query
   },

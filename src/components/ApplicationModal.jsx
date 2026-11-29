@@ -220,8 +220,11 @@ export default function ApplicationModal({
   const [busy, setBusy] = useState(false)
   const [quickAid, setQuickAid] = useState(Boolean(financialAid))
   const [quickDeadline, setQuickDeadline] = useState('')
+  const [countryError, setCountryError] = useState('')
   const [platformEdited, setPlatformEdited] = useState(false)
+  const visitedTabs = useRef(new Set())
   const createdRef = useRef(false)
+  const createWritesRef = useRef(null)
   const [matches, setMatches] = useState([])
 
   const [choices, setChoices] = useState([])
@@ -245,11 +248,13 @@ export default function ApplicationModal({
     let alive = true
     const key = appId || 'new'
     const task = appId
-      ? Promise.all([
+      ? Promise.resolve(createWritesRef.current).then(() => {
+        createWritesRef.current = null
+        return Promise.all([
         supabase.from('applications').select(APPLICATION_COLUMNS)
           .eq('id', appId).eq('student_id', ownerId).single(),
         fetchApplicationWorkspace(ownerId, appId),
-      ]).then(async ([rowRes, workspace]) => {
+      ]) }).then(async ([rowRes, workspace]) => {
         if (rowRes.error) throw rowRes.error
         const f = rowToForm(rowRes.data)
         let country = f.country
@@ -367,9 +372,11 @@ export default function ApplicationModal({
         await saveApplicationEssayLinks(ownerId, appId, rows)
       }
       setListStatus(kind, { saving: false, savedAt: Date.now(), error: '' })
-      notifyDataChanged()
+      notifyDataChanged('applications')
+      return true
     } catch (e) {
       setListStatus(kind, { saving: false, error: e.message || 'Save failed', retry: () => saveList(kind, rows, options) })
+      return false
     }
   }, [appId, ownerId, choiceRule.limit])
 
@@ -416,7 +423,7 @@ export default function ApplicationModal({
         setForm((current) => ({ ...current, progressPercent }))
         setListStatus('requirements', { saving: false, savedAt: Date.now(), error: '' })
       }
-      notifyDataChanged()
+      notifyDataChanged('applications')
     } catch (error) {
       setRequirements((rows) => rows.map((item) => item.reqKey === row.reqKey ? { ...item, status: previous } : item))
       setListStatus('requirements', { saving: false, error: error.message || 'Could not save the requirement status.', retry: () => saveRequirementStatus(index, status) })
@@ -433,15 +440,25 @@ export default function ApplicationModal({
           choices: setChoices, deadlines: setDeadlines, requirements: setRequirements,
           interviews: setInterviews, links: setEssayLinks,
         }
-        const next = without(lists[kind], index)
-        setters[kind](next)
-        persist(kind, next, kind === 'requirements' ? { removedKeys: [lists[kind][index].reqKey] } : undefined)
+        const previous = lists[kind]
+        const next = without(previous, index)
+        const options = kind === 'requirements' ? { removedKeys: [previous[index].reqKey] } : undefined
+        const remove = async () => {
+          setters[kind](next)
+          const saved = await persist(kind, next, options)
+          if (!saved) {
+            setters[kind](previous)
+            setListStatus(kind, { retry: remove })
+          }
+        }
+        remove()
       },
     })
   }
 
   /* ---- create / close ---- */
   const handleCreate = async () => {
+    if (!form.country) { setCountryError('Pick a country'); return }
     if (!form.university.trim()) { setActionError('University is required.'); return }
     setBusy(true)
     setActionError('')
@@ -450,15 +467,15 @@ export default function ApplicationModal({
       if (!saved?.id) throw new Error('Application was created but no id was returned.')
       const generated = generateRequirements({ degreeLevel: form.degreeLevel, platform: form.platform, country: form.country, universityName: form.university, financialAid: quickAid })
         .map((g, index) => ({ id: newApplicationRowId(), reqKey: g.req_key, label: g.label, status: g.status || 'not_started', meta: { ...g.meta, generated: true }, sortOrder: index }))
-      try {
-        await saveApplicationRequirements(ownerId, saved.id, generated)
-        if (quickDeadline) await saveApplicationDeadlines(ownerId, saved.id, [{ id: newApplicationRowId(), kind: 'application', label: 'Application', date: quickDeadline, time: '12:00', originalTimezone: defaultTimeZoneForCountry(form.country) || 'UTC' }])
-      } catch (error) {
-        setActionError(`Application created, but checklist or deadline could not be saved: ${error.message}`)
-      }
+      const requests = [saveApplicationRequirements(ownerId, saved.id, generated)]
+      if (quickDeadline) requests.push(saveApplicationDeadlines(ownerId, saved.id, [{ id: newApplicationRowId(), kind: 'application', label: 'Application', date: quickDeadline, time: '23:59', originalTimezone: defaultTimeZoneForCountry(form.country) || 'UTC' }]))
+      createWritesRef.current = Promise.allSettled(requests).then((results) => {
+        const failure = results.find((result) => result.status === 'rejected')
+        if (failure) setActionError(`Application created, but checklist or deadline could not be saved: ${failure.reason?.message || 'Please retry.'}`)
+      })
       createdRef.current = true
       setAppId(saved.id)
-      notifyDataChanged()
+      notifyDataChanged('applications')
     } catch (e) {
       setActionError(e.message || 'Could not create the application.')
     } finally {
@@ -520,7 +537,7 @@ export default function ApplicationModal({
     <Card title="Start an application">
       <div className="mps-grid">
         <Field label="University" required>{({ id }) => <><input id={id} list="am-uni-list" value={form.university} onChange={(e) => handleUniversityChange(e.target.value)} placeholder="Start typing a university name" /><datalist id="am-uni-list">{matches.map((u) => <option key={u.id} value={u.name}>{u.country}</option>)}</datalist></>}</Field>
-        <ValidatedSelect label="Country" value={form.country} onChange={(v) => setField('country', v || '')} options={COUNTRIES} />
+        <div><ValidatedSelect label="Country" required value={form.country} onChange={(v) => { setCountryError(''); setField('country', v || '') }} options={COUNTRIES} />{countryError && <p className="am-error" role="alert">{countryError}</p>}</div>
         <ValidatedSelect label="Round" value={form.round} onChange={handleRound} options={ROUNDS} />
         <DatePicker mode="day" label="Main deadline (optional)" value={quickDeadline} onChange={setQuickDeadline} />
         <ValidatedSelect label="Platform" value={form.platform} onChange={(v) => { setPlatformEdited(true); setField('platform', v || '') }} options={PLATFORMS} />
@@ -929,9 +946,8 @@ export default function ApplicationModal({
     )
   }
 
-  const renderTab = () => {
-    if (!appId) return renderQuickCreate()
-    switch (tab) {
+  const renderTabFor = (currentTab) => {
+    switch (currentTab) {
       case 'portal': return renderPortal()
       case 'fit': return renderFit()
       case 'programs': return renderPrograms()
@@ -943,6 +959,8 @@ export default function ApplicationModal({
     }
   }
 
+  const renderTab = () => appId ? renderTabFor(tab) : renderQuickCreate()
+  if (appId) visitedTabs.current.add(tab)
   if (!open) return null
 
   return (
@@ -982,10 +1000,10 @@ export default function ApplicationModal({
           <datalist id="am-tz-list">
             {COMMON_TIME_ZONES.map((z) => <option key={z.key} value={z.key}>{z.label}</option>)}
           </datalist>
-          {!loaded && <p className="mps-loading">Loading application…</p>}
+          {!loaded && <div className="am-skeleton" role="status" aria-label="Loading application"><span /><span /><span /></div>}
           {loadError && <p className="mps-error">{loadError}</p>}
           {actionError && <p className="mps-error">{actionError}</p>}
-          {loaded && renderTab()}
+          {loaded && (!appId ? renderTab() : TABS.map((item) => <div key={item.key} hidden={tab !== item.key} className="am-tab-panel">{tab === item.key || visitedTabs.current.has(item.key) ? renderTabFor(item.key) : null}</div>))}
         </div>
 
         <div className="am-foot">

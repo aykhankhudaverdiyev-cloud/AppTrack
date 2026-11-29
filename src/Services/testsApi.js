@@ -62,7 +62,8 @@ export async function updateTest(userId, id, draft) {
 }
 
 export async function deleteTest(userId, id) {
-  unwrap(await supabase.from('test_attempts').delete().eq('id', id).eq('user_id', userId).select('id'))
+  const deleted = unwrap(await supabase.from('test_attempts').delete().eq('id', id).eq('user_id', userId).select('id'))
+  if (!deleted?.length) throw new Error('Could not delete. Please try again.')
 }
 
 export async function restoreTest(userId, row) {

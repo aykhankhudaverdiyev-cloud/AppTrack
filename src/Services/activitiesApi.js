@@ -88,7 +88,8 @@ export async function patchActivity(userId, id, patch) {
 }
 
 export async function deleteActivity(userId, id) {
-  unwrap(await supabase.from('activities').delete().eq('id', id).eq('user_id', userId).select('id'))
+  const deleted = unwrap(await supabase.from('activities').delete().eq('id', id).eq('user_id', userId).select('id'))
+  if (!deleted?.length) throw new Error('Could not delete. Please try again.')
 }
 
 /** Copy every content column, append " (copy)" to the organization name. */

@@ -234,16 +234,18 @@ export async function linkDocument(userId, section, itemId, documentId, { notify
 
 export async function unlinkDocument(section, itemId, documentId, label) {
   if (section === 'application') {
-    unwrap(await supabase.from('document_links').delete().eq('application_id', itemId).eq('document_id', documentId).eq('label', label))
+    const deleted = unwrap(await supabase.from('document_links').delete().eq('application_id', itemId).eq('document_id', documentId).eq('label', label).select('id'))
+    if (!deleted?.length) throw new Error('Could not delete. Please try again.')
     notifyDocumentsChanged()
     return
   }
-  unwrap(await supabase
+  const deleted = unwrap(await supabase
     .from('item_documents')
     .delete()
     .eq('section', section)
     .eq('item_id', itemId)
-    .eq('document_id', documentId))
+    .eq('document_id', documentId).select('id'))
+  if (!deleted?.length) throw new Error('Could not delete. Please try again.')
   notifyDocumentsChanged()
 }
 
@@ -417,11 +419,12 @@ export async function deleteDocumentEverywhere(documentId) {
 
 /** Back-compat helper: delete one row + its object (no link cleanup). */
 export async function deleteDocument(userId, documentFile) {
-  await unwrap(await supabase
+  const deleted = unwrap(await supabase
     .from('document_files')
     .delete()
     .eq('id', documentFile.id)
-    .eq('user_id', userId))
+    .eq('user_id', userId).select('id'))
+  if (!deleted?.length) throw new Error('Could not delete. Please try again.')
   updateCached(userId, (docs) => docs.filter((doc) => doc.id !== documentFile.id))
   void removeStorageFile(documentFile.file_path).catch(() => {})
   notifyDocumentsChanged()

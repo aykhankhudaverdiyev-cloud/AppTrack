@@ -68,7 +68,8 @@ export async function updateProject(userId, id, draft) {
 }
 
 export async function deleteProject(userId, id) {
-  unwrap(await supabase.from('projects').delete().eq('id', id).eq('user_id', userId).select('id'))
+  const deleted = unwrap(await supabase.from('projects').delete().eq('id', id).eq('user_id', userId).select('id'))
+  if (!deleted?.length) throw new Error('Could not delete. Please try again.')
 }
 
 /** Copy every page column, append "(copy)" to the title. */

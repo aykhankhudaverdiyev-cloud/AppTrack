@@ -318,3 +318,6 @@
   .am-tabs { padding: 8px; gap: 4px; }
   .am-tab { flex: 1 1 calc(50% - 4px); }
 }
+.am-tab-panel:not([hidden]) { animation: am-fade 150ms ease; }
+.am-skeleton { display: grid; gap: 14px; padding: 8px; }
+.am-skeleton span { display: block; height: 64px; border-radius: 12px; background: linear-gradient(90deg, #edf0f5, #f9fafb, #edf0f5); }
